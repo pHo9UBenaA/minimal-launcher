@@ -4,9 +4,34 @@ import LauncherCore
 
 enum LocalScanner {
     static func applications() -> [Candidate] {
-        let roots: [URL?] = [URL(filePath: "/System/Applications"), URL(filePath: "/Applications"),
-                     FileManager.default.urls(for: .applicationDirectory, in: .userDomainMask).first]
-        return roots.compactMap { $0 }.flatMap { scan($0, applications: true) }.sorted(by: alphabetical)
+        let roots: [URL?] = [
+            URL(filePath: "/System/Applications"),
+            URL(filePath: "/System/Library/CoreServices/Applications"),
+            URL(filePath: "/Applications"),
+            FileManager.default.urls(for: .applicationDirectory, in: .userDomainMask).first,
+        ]
+        var apps = roots.compactMap { $0 }.flatMap { scan($0, applications: true) }
+        // Scanning all of CoreServices would expose internal agents alongside Finder.
+        let finder = URL(filePath: "/System/Library/CoreServices/Finder.app")
+        apps.append(application(finder, displayName: displayName(finder)))
+        return apps.sorted(by: alphabetical)
+    }
+
+    private static func displayName(_ url: URL) -> String {
+        // FileManager can return the English filename even when Spotlight shows a localized name.
+        if let item = MDItemCreateWithURL(nil, url as CFURL),
+           let name = MDItemCopyAttribute(item, kMDItemDisplayName) as? String {
+            return name
+        }
+        return FileManager.default.displayName(atPath: url.path)
+    }
+
+    static func application(_ url: URL, displayName: String) -> Candidate {
+        let title = url.deletingPathExtension().lastPathComponent
+        let info = Bundle(url: url)?.infoDictionary
+        let names = [displayName.hasSuffix(".app") ? String(displayName.dropLast(4)) : displayName,
+                     info?["CFBundleName"] as? String, info?["CFBundleDisplayName"] as? String]
+        return Candidate(title, action: .application(url), aliases: names.compactMap { $0 })
     }
 
     static func directories(_ roots: [URL]) -> [Candidate] {
@@ -33,7 +58,7 @@ enum LocalScanner {
                   values.isSymbolicLink == false else { continue }
             if applications {
                 if url.pathExtension == "app" {
-                    items.append(Candidate(url.deletingPathExtension().lastPathComponent, action: .application(url)))
+                    items.append(application(url, displayName: displayName(url)))
                 }
             } else if values.isPackage != true {
                 items.append(Candidate(url.lastPathComponent, action: .directory(url)))
