@@ -1,18 +1,22 @@
-# Mac Command Palette
+# Minimal Launcher
 
-A keyboard-first macOS launcher for apps, folders, Google searches and local text clipboard history. Requires macOS 26.5 or later. No third-party runtime or network entitlement.
+A minimal, privacy-first macOS launcher for apps, folders, Google searches and local text clipboard history. Requires macOS 26.5 or later. No third-party runtime or network entitlement.
 
 ## Install from GitHub Releases
 
-For Apple silicon Macs running macOS 26.5 or later, download `Command-Palette-arm64.dmg` and its `.sha256` file from [Releases](https://github.com/pHo9UBenaA/mac-command-palette/releases). In the download directory, verify the checksum:
+For Apple silicon Macs running macOS 26.5 or later, download `Minimal-Launcher-arm64.dmg` and its `.sha256` file from [Releases](https://github.com/pHo9UBenaA/minimal-launcher/releases). In the download directory, verify the checksum:
 
 ```sh
-shasum -a 256 -c Command-Palette-arm64.dmg.sha256
+shasum -a 256 -c Minimal-Launcher-arm64.dmg.sha256
 ```
 
-After an `OK` result, quit any running copy, open the DMG, drag **Command Palette** into **Applications**, and eject the image. Launch the app from Applications. Look for the ⌘ menu bar icon, then press ⌥ Space.
+After an `OK` result, quit any running copy, open the DMG, drag **Minimal Launcher** into **Applications**, and eject the image. Launch the app from Applications. Look for the ⌘ menu bar icon, then press ⌥ Space.
 
 These personal builds are ad-hoc signed, not Developer ID signed or notarized. Gatekeeper may block downloaded builds. If so, build from reviewed source using the instructions below. The checksum checks file integrity, not publisher identity. Release builds omit the optional Chrome automation entitlement.
+
+### Upgrading from Command Palette
+
+Quit the old app before opening Minimal Launcher so the global shortcut is available. The new bundle ID uses a separate sandbox and Keychain service. Settings, folder bookmarks and clipboard history are not migrated or deleted. Select your folders again and enable clipboard capture only if desired. To erase old history, use **Clear History** in the old app before removing it.
 
 ## Build and open
 
@@ -20,7 +24,7 @@ Use Swift 6 with the macOS 26.5 SDK or newer. From the repository root:
 
 ```sh
 Scripts/package
-open '.build/Command Palette.app'
+open '.build/Minimal Launcher.app'
 ```
 
 This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. For a consistent signing identity across builds, set `SIGN_IDENTITY` to your local code signing identity. Quit the running app before rebuilding. An ad-hoc rebuild may require renewed access to Keychain or macOS permissions. Use the app bundle, not `swift run`, to test permissions.
@@ -29,13 +33,13 @@ This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. Fo
 
 | Shortcut | Action |
 | --- | --- |
-| ⌥ Space | Show or hide the palette |
+| ⌥ Space | Show or hide the launcher |
 | ↑ / ↓ | Select a result |
 | Return | Open the selected item or copy a history entry |
 | ⌘ K | Toggle actions |
 | ⌘ , | Open Settings |
 | ⌘ Delete | Delete the selected history entry |
-| Esc | Close actions, go back or hide the palette |
+| Esc | Close actions, go back or hide the launcher |
 
 If the shortcut is taken, choose **Settings** from the menu bar's ⌘ icon and select another shortcut. Leave ⌘ Space assigned to your existing launcher while trying the app.
 
@@ -52,7 +56,7 @@ The standard build cannot automate Chrome. The following build adds a Chrome-spe
 
 ```sh
 CHROME_AUTOMATION=1 Scripts/package
-open '.build/Command Palette.app'
+open '.build/Minimal Launcher.app'
 ```
 
 Enable **Private window action** in Settings. Test with a non-sensitive query first, both when Chrome is closed and when it is already open. Verify that Chrome opens an Incognito window. If permission is denied or private mode is unavailable, the action must not retry as a regular search. Rebuild without the flag to remove the capability. Feature switches do not revoke macOS permissions.
@@ -68,7 +72,7 @@ Build the installer locally with `Scripts/dmg`. The disk image and checksum are 
 ```sh
 Scripts/test
 Scripts/test -c release --enable-code-coverage
-swiftc -O Sources/PaletteCore/Search.swift Benchmarks/SearchBenchmark.swift -o .build/search-benchmark
+swiftc -O Sources/LauncherCore/Search.swift Benchmarks/SearchBenchmark.swift -o .build/search-benchmark
 .build/search-benchmark
 ```
 
@@ -80,7 +84,7 @@ Install [Muter 17](https://github.com/muter-mutation-testing/muter/releases/tag/
 
 ```sh
 PATH="$PWD/.build/tools:$PATH" muter run --skip-update-check --skip-coverage \
-  --files-to-mutate Sources/PaletteCore/ClipboardHistory/ClipboardRetention.swift
+  --files-to-mutate Sources/LauncherCore/ClipboardHistory/ClipboardRetention.swift
 ```
 
 Expect `RelationalOperatorReplacement` to report `mutant killed (test failure)`. A build error does not count as a detected mutation.
