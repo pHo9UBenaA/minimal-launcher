@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import PaletteCore
 
-private enum Scanner {
+enum LocalScanner {
     static func applications() -> [Candidate] {
         let roots: [URL?] = [URL(filePath: "/System/Applications"), URL(filePath: "/Applications"),
                      FileManager.default.urls(for: .applicationDirectory, in: .userDomainMask).first]
@@ -22,7 +22,7 @@ private enum Scanner {
         lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
     }
 
-    private static func scan(_ root: URL, applications: Bool) -> [Candidate] {
+    static func scan(_ root: URL, applications: Bool) -> [Candidate] {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
@@ -113,7 +113,7 @@ final class LocalIndex {
         applications = []
         changed()
         guard applicationsEnabled else { return }
-        let task = Task.detached(priority: .utility) { Scanner.applications() }
+        let task = Task.detached(priority: .utility) { LocalScanner.applications() }
         appTask = task
         Task {
             let items = await task.value
@@ -128,7 +128,7 @@ final class LocalIndex {
         folders = []
         changed()
         guard directoriesEnabled else { return }
-        let task = Task.detached(priority: .utility) { [roots] in Scanner.directories(roots) }
+        let task = Task.detached(priority: .utility) { [roots] in LocalScanner.directories(roots) }
         folderTask = task
         Task {
             let items = await task.value
