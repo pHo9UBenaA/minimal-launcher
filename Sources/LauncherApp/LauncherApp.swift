@@ -22,6 +22,7 @@ private final class LauncherPanel: NSPanel {
 @MainActor
 final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = LauncherModel()
+    private var keyMonitor: Any?
     private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
     private let panel = LauncherPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
@@ -42,7 +43,7 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.model.history.configure() }
             }
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === panel,
                   (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
             switch event.keyCode {
@@ -55,6 +56,11 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
             }
             return nil
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
     }
 
     private func register(_ shortcut: Shortcut) {

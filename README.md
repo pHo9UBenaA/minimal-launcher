@@ -10,7 +10,7 @@ For Apple silicon Macs running macOS 26.5 or later, download `Minimal-Launcher-a
 shasum -a 256 -c Minimal-Launcher-arm64.dmg.sha256
 ```
 
-After an `OK` result, quit any running copy, open the DMG, drag **Minimal Launcher** into **Applications**, and eject the image. Launch the app from Applications. Look for the ⌘ menu bar icon, then press ⌥ Space.
+After an `OK` result, quit any running copy, open the DMG, drag **Minimal Launcher** into **Applications**, and eject the image. Launch the app from Applications. Look for the ⌘ menu bar icon, then press ⌘ Space.
 
 These personal builds are ad-hoc signed, not Developer ID signed or notarized. Gatekeeper may block downloaded builds. If so, build from reviewed source using the instructions below. The checksum checks file integrity, not publisher identity. Release builds omit the optional Chrome automation entitlement.
 
@@ -33,7 +33,7 @@ This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. Fo
 
 | Shortcut | Action |
 | --- | --- |
-| ⌥ Space | Show or hide the launcher |
+| ⌘ Space | Show or hide the launcher (default) |
 | ↑ / ↓ | Select a result |
 | Return | Open the selected item or copy a history entry |
 | ⌘ K | Toggle actions |
@@ -41,14 +41,16 @@ This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. Fo
 | ⌘ Delete | Delete the selected history entry |
 | Esc | Close actions, go back or hide the launcher |
 
-If the shortcut is taken, choose **Settings** from the menu bar's ⌘ icon and select another shortcut. Leave ⌘ Space assigned to your existing launcher while trying the app.
+Saved shortcuts take precedence. If Spotlight uses ⌘ Space, change its shortcut in **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**, or choose another shortcut in the launcher's **⌘ → Settings → Global shortcut**.
+
+To start at login, add **Minimal Launcher** from Applications under **System Settings → General → Login Items & Extensions → Open at Login**.
 
 - **Applications:** search by name. Choose **Refresh Index** after installing an app or moving folders.
 - **Directories:** select **Add Search Folder** in Settings. Only selected trees are indexed, using read-only bookmarks. Pick Finder or Zed as the opener. Removing a root drops it from the index; disabling search retains the selection.
 - **Web:** type a query, select the Google action and press Return. Only Chrome is registered. The app does not send queries while typing.
 - **Clipboard:** enable **Record copied text**, then copy text and open **Clipboard History**. Return copies an entry; paste manually with ⌘ V. If access is set to Ask or Deny, monitoring pauses. Use macOS System Settings to change the policy.
 
-History is off by default. Text is encrypted with AES-GCM in a local SQLite database using a nonsynchronizing Keychain key. Timestamps remain readable. The default lifetime is 24 hours. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
+History is off by default. The app encrypts copied text with AES-GCM before storing it in a local SQLite database. The Keychain item `clipboard-history-v1` under `io.github.pho9ubenaa.minimal-launcher` holds the encryption key, not the text. The key does not sync via iCloud. Timestamps remain readable. The default lifetime is 24 hours. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
 
 ### Optional Chrome automation
 

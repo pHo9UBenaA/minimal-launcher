@@ -6,6 +6,10 @@ enum Shortcut: String, CaseIterable {
     case controlOption = "⌃ ⌥ Space"
     case command = "⌘ Space"
 
+    init(savedValue: String?) {
+        self = savedValue.flatMap(Shortcut.init(rawValue:)) ?? .command
+    }
+
     var modifiers: UInt32 {
         switch self {
         case .option: UInt32(optionKey)

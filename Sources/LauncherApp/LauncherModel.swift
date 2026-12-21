@@ -36,7 +36,7 @@ final class LauncherModel {
     private var submitWhenReady = false
     var searching = false
     var message: String?
-    var shortcut = Shortcut(rawValue: UserDefaults.standard.string(forKey: "shortcut") ?? "") ?? .option
+    var shortcut = Shortcut(savedValue: UserDefaults.standard.string(forKey: "shortcut"))
     var shortcutActive = false
     var showSettings: () -> Void = {}
     var dismiss: () -> Void = {}
