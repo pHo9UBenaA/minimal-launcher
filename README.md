@@ -34,7 +34,9 @@ This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. Fo
 | Shortcut | Action |
 | --- | --- |
 | ⌘ Space | Show or hide the launcher (default) |
-| ↑ / ↓ | Select a result |
+| / | Focus the search field, or type `/` if already focused |
+| ↑ / ↓ | Select the previous or next result |
+| Ctrl P / Ctrl N | Select the previous or next result while typing |
 | Return | Open the selected item or copy a history entry |
 | ⌘ K | Toggle actions |
 | ⌘ , | Open Settings |
@@ -45,7 +47,7 @@ Saved shortcuts take precedence. If Spotlight uses ⌘ Space, change its shortcu
 
 To start at login, add **Minimal Launcher** from Applications under **System Settings → General → Login Items & Extensions → Open at Login**.
 
-- **Applications:** search by name. Choose **Refresh Index** after installing an app or moving folders.
+- **Applications:** search by app name or localized display name. Choose **Refresh Index** after installing an app or moving folders.
 - **Directories:** select **Add Search Folder** in Settings. Only selected trees are indexed, using read-only bookmarks. Pick Finder or Zed as the opener. Removing a root drops it from the index; disabling search retains the selection.
 - **Web:** type a query, select the Google action and press Return. Only Chrome is registered. The app does not send queries while typing.
 - **Clipboard:** enable **Record copied text**, then copy text and open **Clipboard History**. Return copies an entry; paste manually with ⌘ V. If access is set to Ask or Deny, monitoring pauses. Use macOS System Settings to change the policy.
