@@ -19,6 +19,21 @@ final class LauncherPanel: NSPanel {
     let searchField = NSTextField()
     override var canBecomeKey: Bool { true }
 
+    func selectionStep(for event: NSEvent) -> Int? {
+        switch event.keyCode {
+        case 126: return -1
+        case 125: return 1
+        default: break
+        }
+        let modifiers = event.modifierFlags.intersection([.control, .command, .option, .shift])
+        guard modifiers == .control, searchField.currentEditor() != nil else { return nil }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "p": return -1
+        case "n": return 1
+        default: return nil
+        }
+    }
+
     func focusSearchIfNeeded(_ characters: String?, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard characters == "/", modifiers.isDisjoint(with: [.command, .control, .option]),
               searchField.currentEditor() == nil else { return false }
@@ -54,9 +69,11 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
             guard let self, event.window === panel,
                   (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
             if panel.focusSearchIfNeeded(event.characters, modifiers: event.modifierFlags) { return nil }
+            if let step = panel.selectionStep(for: event) {
+                model.move(step)
+                return nil
+            }
             switch event.keyCode {
-            case 125: model.move(1)
-            case 126: model.move(-1)
             case 53: model.back()
             case 51 where event.modifierFlags.contains(.command) && model.history.visible: model.deleteSelection()
             case 43 where event.modifierFlags.contains(.command): openSettings()
