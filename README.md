@@ -2,6 +2,18 @@
 
 A keyboard-first macOS launcher for apps, folders, Google searches and local text clipboard history. Requires macOS 26.5 or later. No third-party runtime or network entitlement.
 
+## Install from GitHub Releases
+
+For Apple silicon Macs running macOS 26.5 or later, download `Command-Palette-arm64.dmg` and its `.sha256` file from [Releases](https://github.com/pHo9UBenaA/mac-command-palette/releases). In the download directory, verify the checksum:
+
+```sh
+shasum -a 256 -c Command-Palette-arm64.dmg.sha256
+```
+
+After an `OK` result, quit any running copy, open the DMG, drag **Command Palette** into **Applications**, and eject the image. Launch the app from Applications. Look for the ⌘ menu bar icon, then press ⌥ Space.
+
+These personal builds are ad-hoc signed, not Developer ID signed or notarized. Gatekeeper may block downloaded builds. If so, build from reviewed source using the instructions below. The checksum checks file integrity, not publisher identity. Release builds omit the optional Chrome automation entitlement.
+
 ## Build and open
 
 Use Swift 6 with the macOS 26.5 SDK or newer. From the repository root:
@@ -44,6 +56,12 @@ open '.build/Command Palette.app'
 ```
 
 Enable **Private window action** in Settings. Test with a non-sensitive query first, both when Chrome is closed and when it is already open. Verify that Chrome opens an Incognito window. If permission is denied or private mode is unavailable, the action must not retry as a regular search. Rebuild without the flag to remove the capability. Feature switches do not revoke macOS permissions.
+
+## CI and releases
+
+Pull requests run release tests and build a verified DMG on a macOS runner. Download the `macOS-arm64` artifact from the workflow run for seven days. Only successful pushes to `main` publish GitHub Releases. Tags use `v<CFBundleShortVersionString>-build.<run number>`; change the marketing version in `Resources/Info.plist`. Release visibility follows repository visibility.
+
+Build the installer locally with `Scripts/dmg`. The disk image and checksum are in `.build/dist/`. Before committing workflow changes, run `Scripts/lint-actions.sh` with `ghalint`, `zizmor`, `actionlint`, `shellcheck` and an authenticated `gh` CLI or GitHub token.
 
 ## Development
 
