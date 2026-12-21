@@ -4,7 +4,6 @@ import PaletteCore
 struct PaletteView: View {
     @Bindable var model: PaletteModel
     @FocusState private var focused: Bool
-    @State private var actionsVisible = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,7 +21,12 @@ struct PaletteView: View {
             }
             .font(.system(size: 19)).padding(.horizontal, 20).frame(height: 64)
             Divider()
-            results
+            results.overlay(alignment: .bottomTrailing) {
+                if model.actionsVisible {
+                    actions.background(.thickMaterial, in: .rect(cornerRadius: 12))
+                        .shadow(color: .black.opacity(0.22), radius: 12, y: 3).padding(10)
+                }
+            }
             Divider()
             HStack(spacing: 10) {
                 Image(systemName: "command.square.fill").font(.title3)
@@ -33,9 +37,8 @@ struct PaletteView: View {
                     key("↩")
                     Divider().frame(height: 15)
                 }
-                Button { actionsVisible.toggle() } label: { HStack { Text("Actions"); key("⌘ K") } }
+                Button { model.actionsVisible.toggle() } label: { HStack { Text("Actions"); key("⌘ K") } }
                     .buttonStyle(.plain).keyboardShortcut("k")
-                    .popover(isPresented: $actionsVisible) { actions }
             }
             .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
             .padding(.horizontal, 16).frame(height: 42).background(.primary.opacity(0.035))
@@ -53,9 +56,9 @@ struct PaletteView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     Text(model.history.visible ? "Clipboard History" : (model.query.isEmpty ? "Suggestions" : "Results"))
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
-                    ForEach(model.results.indices, id: \.self) { index in
-                        let item = model.results[index]
+                    ForEach(model.results.enumerated(), id: \.offset) { index, item in
                         Button {
+                            guard model.results.indices.contains(index), model.results[index].action == item.action else { return }
                             model.selection = index
                             model.perform()
                         } label: {
@@ -78,7 +81,7 @@ struct PaletteView: View {
             .onChange(of: model.selection) { _, index in proxy.scrollTo(index) }
             .onChange(of: model.query) { proxy.scrollTo(0, anchor: .top) }
             .overlay {
-                if model.results.isEmpty {
+                if model.results.isEmpty && !model.searching {
                     ContentUnavailableView("No Results", systemImage: "magnifyingglass")
                 }
             }
@@ -88,12 +91,12 @@ struct PaletteView: View {
     private var actions: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let current = model.current {
-                Button(current.action.verb) { actionsVisible = false; model.perform() }
+                Button(current.action.verb) { model.perform() }
             }
             if model.history.visible {
-                Button("Delete Entry    ⌘⌫") { actionsVisible = false; model.deleteSelection() }
+                Button("Delete Entry    ⌘⌫") { model.actionsVisible = false; model.deleteSelection() }
             }
-            Button("Settings…") { actionsVisible = false; model.showSettings() }
+            Button("Settings…    ⌘,") { model.showSettings() }
         }.buttonStyle(.plain).padding().frame(minWidth: 180, alignment: .leading)
     }
 

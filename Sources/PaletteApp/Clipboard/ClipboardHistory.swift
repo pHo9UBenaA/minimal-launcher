@@ -19,7 +19,8 @@ func captureText(from board: NSPasteboard) -> String? {
 final class ClipboardHistory {
     private let store = HistoryStore()
     private var version = 0
-    private(set) var entries: [HistoryItem] = []
+    private var entries: [HistoryItem] = []
+    private(set) var candidates: [Candidate] = []
     private(set) var visible = false
     private(set) var policy = "Not checked"
     private(set) var problem: String?
@@ -70,8 +71,8 @@ final class ClipboardHistory {
 
     private func checkForCopy() async {
         let board = NSPasteboard.general
-        updatePolicy()
         guard enabled, board.changeCount != version else { return }
+        updatePolicy()
         version = board.changeCount
         guard [.default, .alwaysAllow].contains(board.accessBehavior),
               let text = captureText(from: board), enabled else { return }
@@ -93,6 +94,7 @@ final class ClipboardHistory {
         visible = false
         loading?.cancel()
         entries = []
+        candidates = []
     }
 
     func copy(_ id: Int64) -> Bool {
@@ -118,12 +120,18 @@ final class ClipboardHistory {
     private func load() {
         loading?.cancel()
         entries = []
+        candidates = []
         changed()
         loading = Task {
             do {
                 let items = try await store.read(retention: retention, now: .now)
                 guard !Task.isCancelled, visible, enabled else { return }
+                let snapshot = await Task.detached {
+                    items.map { Candidate($0.text, action: .copy($0.id)) }
+                }.value
+                guard !Task.isCancelled, visible, enabled else { return }
                 entries = items
+                candidates = snapshot
                 changed()
             } catch {
                 if !Task.isCancelled { reportFailure() }

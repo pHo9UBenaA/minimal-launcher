@@ -31,6 +31,10 @@ final class PaletteModel {
     var query = "" { didSet { refresh() } }
     var results: [Candidate] = []
     var selection = 0
+    var actionsVisible = false
+    private var revision = 0
+    private var submitWhenReady = false
+    var searching = false
     var message: String?
     var shortcut = Shortcut(rawValue: UserDefaults.standard.string(forKey: "shortcut") ?? "") ?? .option
     var shortcutActive = false
@@ -48,49 +52,42 @@ final class PaletteModel {
         selection = (selection + step + results.count) % results.count
     }
 
-    func refresh() {
-        searchTask?.cancel()
-        message = nil
-        selection = 0
-        results = []
-        let input = query
-        if history.visible {
-            message = history.problem
-            let entries = history.entries
-            let task = Task.detached(priority: .userInitiated) {
-                let clips = entries.map { Candidate($0.text, action: .copy($0.id)) }
-                return search(clips, query: input, limit: clips.count)
-            }
-            searchTask = task
-            Task {
-                let matches = await task.value
-                if !task.isCancelled { results = matches }
-            }
-            return
-        }
+    private var scope: SearchScope {
+        if history.visible { return .history(history.candidates) }
         let settings = Candidate("Settings", action: .settings)
         let commands = history.enabled ? [Candidate("Clipboard History", action: .clipboard), settings] : [settings]
-        let apps = index.applications
-        let folders = index.folders
-        let task = Task.detached(priority: .userInitiated) {
-            let local = search(apps, query: input) + search(folders, query: input)
-            return search(commands + local, query: input)
+        var web = WebMode.off
+        if webEnabled, let browser {
+            web = privateEnabled && browser.supportsPrivateSearch ? .privateAvailable : .regular
         }
+        return .palette(commands: commands, applications: index.applications, folders: index.folders, web: web)
+    }
+
+    func refresh() {
+        searchTask?.cancel()
+        revision += 1
+        let request = revision
+        submitWhenReady = false
+        actionsVisible = false
+        message = history.visible ? history.problem : nil
+        selection = 0
+        results = []
+        searching = true
+        let task = Task.detached(priority: .userInitiated) { [scope, query] in scope.matches(query) }
         searchTask = task
         Task {
             let matches = await task.value
-            guard !task.isCancelled else { return }
+            guard request == revision else { return }
             results = matches
-            if webEnabled, let browser, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                results.append(Candidate("Search Google for “\(input)”", action: .web(privateMode: false)))
-                if privateEnabled && browser.supportsPrivateSearch {
-                    results.append(Candidate("Search in Private Window", action: .web(privateMode: true)))
-                }
-            }
+            searching = false
+            searchTask = nil
+            if submitWhenReady { perform() }
         }
     }
 
     func perform() {
+        actionsVisible = false
+        if searching { submitWhenReady = true; return }
         guard let current else { return }
         switch current.action {
         case .settings: showSettings()
@@ -112,6 +109,7 @@ final class PaletteModel {
     }
 
     func back() {
+        if actionsVisible { actionsVisible = false; return }
         if history.visible {
             history.close()
             query = ""
