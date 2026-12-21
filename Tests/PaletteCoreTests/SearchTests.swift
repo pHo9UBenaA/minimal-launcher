@@ -9,6 +9,13 @@ import PaletteCore
     #expect(matches(["Café"], " CAFE ") == ["Café"])
 }
 
+@Test func laterSubstringOutranksAnEarlierSubsequence() {
+    #expect(matches(["a-b-c", "a-b-abc", "abc-xyz"], "abc") == ["abc-xyz", "a-b-abc", "a-b-c"])
+    #expect(matches(["日本語", "日本", "本日"], "日本") == ["日本", "日本語"])
+    #expect(matches(["日本語", "にほんご"], "日語") == ["日本語"])
+    #expect(matches(["apple", "example"], "🍎").isEmpty)
+}
+
 @Test func unrelatedDirectoriesDoNotMatchTheirParentPath() {
     let item = Candidate("project", action: .directory(URL(filePath: "/work/project")))
     #expect(search([item], query: "work").isEmpty)

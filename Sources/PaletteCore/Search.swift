@@ -10,11 +10,13 @@ public struct Candidate: Sendable {
     public let title: String
     public let action: Action
     fileprivate let key: String
+    fileprivate let ascii: Bool
 
     public init(_ title: String, action: Action) {
         self.title = title
         self.action = action
         key = normalized(title)
+        ascii = key.utf8.allSatisfy { $0 < 128 }
     }
 }
 
@@ -24,6 +26,20 @@ private func normalized(_ text: String) -> String {
 
 private enum Rank: Int, CaseIterable {
     case exact, prefix, substring, subsequence
+}
+
+// Avoid Foundation substring search on the common ASCII path. Unicode uses grapheme boundaries below.
+private func asciiRank(_ key: String, query: [UInt8]) -> Rank? {
+    let bytes = key.utf8
+    guard bytes.count >= query.count else { return nil }
+    if bytes.starts(with: query) { return bytes.count == query.count ? .exact : .prefix }
+    var matched = 0
+    for index in bytes.indices {
+        let byte = bytes[index]
+        if byte == query[0], bytes[index...].starts(with: query) { return .substring }
+        if matched < query.count, byte == query[matched] { matched += 1 }
+    }
+    return matched == query.count ? .subsequence : nil
 }
 
 private func rank(_ key: String, query: String) -> Rank? {
@@ -44,10 +60,12 @@ public func search(_ items: [Candidate], query: String, limit: Int = 50) -> [Can
     if needle.isEmpty { return Array(items.prefix(limit)) }
 
     // Preserve index order within each rank without sorting every match on each keystroke.
+    let bytes = Array(needle.utf8)
     var buckets = Array(repeating: [Candidate](), count: Rank.allCases.count)
     for item in items {
         if Task.isCancelled { return [] }
-        guard let rank = rank(item.key, query: needle) else { continue }
+        let match = item.ascii ? asciiRank(item.key, query: bytes) : rank(item.key, query: needle)
+        guard let rank = match else { continue }
         if buckets[rank.rawValue].count < limit { buckets[rank.rawValue].append(item) }
         if buckets[Rank.exact.rawValue].count == limit { break }
     }
