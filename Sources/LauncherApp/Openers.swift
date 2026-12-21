@@ -1,5 +1,5 @@
 import AppKit
-import PaletteCore
+import LauncherCore
 
 let directoryOpeners = [
     DirectoryOpener(id: "finder", label: "Finder") { url in

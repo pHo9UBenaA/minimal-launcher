@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import PaletteCore
+import LauncherCore
 
 @Test @MainActor func privateSearchNeverFallsBackToRegularSearch() async {
     let browser = Browser(id: "test", label: "Test", regular: { _ in Issue.record("Leaked private query") })

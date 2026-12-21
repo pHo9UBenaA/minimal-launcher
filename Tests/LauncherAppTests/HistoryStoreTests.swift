@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
-import PaletteCore
+import LauncherCore
 import Testing
-@testable import PaletteApp
+@testable import LauncherApp
 
 @Test func historySurvivesRestartWithoutPlaintextAndExpiresAtDeadline() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

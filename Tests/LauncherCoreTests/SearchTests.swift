@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import PaletteCore
+import LauncherCore
 
 @Test func ranksExactPrefixSubstringAndSubsequence() {
     let names = ["Calendar", "Local", "Cal", "Calculator", "Camel"]

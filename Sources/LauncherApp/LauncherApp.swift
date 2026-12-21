@@ -1,29 +1,29 @@
 import SwiftUI
 
 @main
-struct PaletteApp: App {
-    @NSApplicationDelegateAdaptor(PaletteController.self) private var controller
+struct LauncherApp: App {
+    @NSApplicationDelegateAdaptor(LauncherController.self) private var controller
 
     var body: some Scene {
-        MenuBarExtra("Command Palette", systemImage: "command") {
-            Button("Open Command Palette") { controller.toggle() }
+        MenuBarExtra("Minimal Launcher", systemImage: "command") {
+            Button("Open Minimal Launcher") { controller.toggle() }
             Button("Settings…") { controller.openSettings() }.keyboardShortcut(",")
             Divider()
-            Button("Quit Command Palette") { NSApplication.shared.terminate(nil) }
+            Button("Quit Minimal Launcher") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
         }
     }
 }
 
-private final class PalettePanel: NSPanel {
+private final class LauncherPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
 @MainActor
-final class PaletteController: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let model = PaletteModel()
+final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let model = LauncherModel()
     private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
-    private let panel = PalettePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+    private let panel = LauncherPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
     private lazy var settings = NSWindow(contentViewController: NSHostingController(rootView: PreferencesView(model: model)))
 
@@ -66,7 +66,7 @@ final class PaletteController: NSObject, NSApplicationDelegate, NSWindowDelegate
     func toggle() {
         if panel.isVisible { hide(); return }
         model.query = ""
-        panel.contentView = NSHostingView(rootView: PaletteView(model: model))
+        panel.contentView = NSHostingView(rootView: LauncherView(model: model))
         panel.setContentSize(NSSize(width: 680, height: 448))
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
         if let frame = screen?.visibleFrame {
@@ -89,7 +89,7 @@ final class PaletteController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func openSettings() {
         hide()
-        settings.title = "Command Palette Settings"
+        settings.title = "Minimal Launcher Settings"
         settings.isReleasedWhenClosed = false
         settings.center()
         NSApp.activate(ignoringOtherApps: true)

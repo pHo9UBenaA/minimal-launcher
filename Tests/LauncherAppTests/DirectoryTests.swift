@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PaletteApp
+@testable import LauncherApp
 
 @Test func directoryScanSkipsHiddenItemsPackagesFilesAndSymlinks() throws {
     let manager = FileManager.default

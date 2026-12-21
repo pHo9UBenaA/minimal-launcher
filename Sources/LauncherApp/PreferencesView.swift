@@ -1,8 +1,8 @@
 import SwiftUI
-import PaletteCore
+import LauncherCore
 
 struct PreferencesView: View {
-    @Bindable var model: PaletteModel
+    @Bindable var model: LauncherModel
     @State private var confirmClear = false
 
     var body: some View {

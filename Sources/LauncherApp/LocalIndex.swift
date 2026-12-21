@@ -1,6 +1,6 @@
 import AppKit
 import Observation
-import PaletteCore
+import LauncherCore
 
 enum LocalScanner {
     static func applications() -> [Candidate] {

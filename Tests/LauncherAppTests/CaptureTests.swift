@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import PaletteApp
+@testable import LauncherApp
 
 @Test @MainActor func captureSkipsSensitiveAndNonTextFormats() {
     let board = NSPasteboard.withUniqueName()

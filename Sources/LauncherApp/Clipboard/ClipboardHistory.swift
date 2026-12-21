@@ -1,6 +1,6 @@
 import AppKit
 import Observation
-import PaletteCore
+import LauncherCore
 
 @MainActor
 func captureText(from board: NSPasteboard) -> String? {

@@ -3,9 +3,9 @@ set -eu
 cd "$(dirname "$0")/.."
 Scripts/package
 
-app='Command Palette.app'
+app='Minimal Launcher.app'
 arch=$(uname -m)
-image="Command-Palette-$arch.dmg"
+image="Minimal-Launcher-$arch.dmg"
 work=$(mktemp -d "$PWD/.build/dmg.XXXXXX")
 mounted=false
 cleanup() {
@@ -18,13 +18,13 @@ trap cleanup EXIT
 mkdir "$work/source" "$work/mount"
 ditto ".build/$app" "$work/source/$app"
 ln -s /Applications "$work/source/Applications"
-hdiutil create -quiet -volname 'Command Palette' -srcfolder "$work/source" \
+hdiutil create -quiet -volname 'Minimal Launcher' -srcfolder "$work/source" \
     -format UDZO -fs HFS+ "$work/$image"
 hdiutil verify -quiet "$work/$image"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mount" -quiet "$work/$image"
 mounted=true
 codesign --verify --strict "$work/mount/$app"
-lipo "$work/mount/$app/Contents/MacOS/PaletteApp" -verify_arch "$arch"
+lipo "$work/mount/$app/Contents/MacOS/LauncherApp" -verify_arch "$arch"
 test "$(readlink "$work/mount/Applications")" = /Applications
 hdiutil detach "$work/mount" -quiet
 mounted=false

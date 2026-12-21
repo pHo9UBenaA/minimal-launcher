@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import PaletteCore
+import LauncherCore
 
 @Test(arguments: ["C++ & Swift", "日本語 🔍", "#x&other=1", "%2B", "a\nb"])
 func searchUsesOneGoogleQuery(text: String) throws {
