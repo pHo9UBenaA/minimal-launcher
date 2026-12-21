@@ -15,8 +15,15 @@ struct LauncherApp: App {
     }
 }
 
-private final class LauncherPanel: NSPanel {
+final class LauncherPanel: NSPanel {
+    let searchField = NSTextField()
     override var canBecomeKey: Bool { true }
+
+    func focusSearchIfNeeded(_ characters: String?, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard characters == "/", modifiers.isDisjoint(with: [.command, .control, .option]),
+              searchField.currentEditor() == nil else { return false }
+        return makeFirstResponder(searchField)
+    }
 }
 
 @MainActor
@@ -46,6 +53,7 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === panel,
                   (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+            if panel.focusSearchIfNeeded(event.characters, modifiers: event.modifierFlags) { return nil }
             switch event.keyCode {
             case 125: model.move(1)
             case 126: model.move(-1)
@@ -72,14 +80,16 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
     func toggle() {
         if panel.isVisible { hide(); return }
         model.query = ""
-        panel.contentView = NSHostingView(rootView: LauncherView(model: model))
+        panel.contentView = NSHostingView(rootView: LauncherView(model: model, searchField: panel.searchField))
         panel.setContentSize(NSSize(width: 680, height: 448))
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
         if let frame = screen?.visibleFrame {
             panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2,
                                          y: frame.midY - panel.frame.height / 2))
         }
+        panel.contentView?.layoutSubtreeIfNeeded()
         panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(panel.searchField)
     }
 
     private func hide() {

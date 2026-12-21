@@ -3,7 +3,7 @@ import LauncherCore
 
 struct LauncherView: View {
     @Bindable var model: LauncherModel
-    @FocusState private var focused: Bool
+    let searchField: NSTextField
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,10 +12,7 @@ struct LauncherView: View {
                     Button { model.back() } label: { Image(systemName: "arrow.left") }
                         .buttonStyle(.plain).help("Back (Esc)")
                 } else { Image(systemName: "magnifyingglass").foregroundStyle(.secondary) }
-                TextField(model.history.visible ? "Search Clipboard History…" : "Search for apps and commands…", text: $model.query)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    .onSubmit { model.perform() }
+                SearchField(field: searchField, model: model)
                 Button { model.showSettings() } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Settings (⌘,)")
             }
@@ -47,7 +44,6 @@ struct LauncherView: View {
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.14)))
-        .onAppear { focused = true }
     }
 
     private var results: some View {
@@ -103,6 +99,46 @@ struct LauncherView: View {
     private func key(_ label: String) -> some View {
         Text(label).padding(.horizontal, 5).padding(.vertical, 2)
             .background(.primary.opacity(0.09), in: .rect(cornerRadius: 4))
+    }
+}
+
+private struct SearchField: NSViewRepresentable {
+    let field: NSTextField
+    let model: LauncherModel
+
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 19)
+        field.usesSingleLineMode = true
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        field.placeholderString = model.history.visible ? "Search Clipboard History…" : "Search for apps and commands…"
+        if field.stringValue != model.query { field.stringValue = model.query }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        let model: LauncherModel
+        init(_ model: LauncherModel) { self.model = model }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            model.query = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            model.perform()
+            return true
+        }
     }
 }
 
