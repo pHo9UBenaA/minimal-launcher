@@ -5,6 +5,7 @@ import PaletteCore
 @MainActor @Observable
 final class PaletteModel {
     let index = LocalIndex()
+    let history = ClipboardHistory()
     var browserID = UserDefaults.standard.string(forKey: "browser") ?? "com.google.Chrome" {
         didSet { UserDefaults.standard.set(browserID, forKey: "browser"); refresh() }
     }
@@ -20,6 +21,8 @@ final class PaletteModel {
     }
 
     init() {
+        history.changed = { [weak self] in self?.refresh() }
+        history.configure()
         index.changed = { [weak self] in self?.refresh() }
         index.reloadApps()
         index.reloadFolders()
@@ -50,8 +53,23 @@ final class PaletteModel {
         message = nil
         selection = 0
         results = []
-        let commands = [Candidate("Settings", action: .settings)]
         let input = query
+        if history.visible {
+            message = history.problem
+            let entries = history.entries
+            let task = Task.detached(priority: .userInitiated) {
+                let clips = entries.map { Candidate($0.text, action: .copy($0.id)) }
+                return search(clips, query: input, limit: clips.count)
+            }
+            searchTask = task
+            Task {
+                let matches = await task.value
+                if !task.isCancelled { results = matches }
+            }
+            return
+        }
+        let settings = Candidate("Settings", action: .settings)
+        let commands = history.enabled ? [Candidate("Clipboard History", action: .clipboard), settings] : [settings]
         let apps = index.applications
         let folders = index.folders
         let task = Task.detached(priority: .userInitiated) {
@@ -76,6 +94,11 @@ final class PaletteModel {
         guard let current else { return }
         switch current.action {
         case .settings: showSettings()
+        case .clipboard:
+            history.show()
+            query = ""
+        case .copy(let id):
+            if history.copy(id) { dismiss() } else { message = "Could not copy this entry." }
         case .application(let url) where index.applicationsEnabled:
             launch { try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
         case .directory(let url) where index.directoriesEnabled:
@@ -86,6 +109,17 @@ final class PaletteModel {
             launch { try await browser.search(input, privateMode: isPrivate) }
         default: break
         }
+    }
+
+    func back() {
+        if history.visible {
+            history.close()
+            query = ""
+        } else { dismiss() }
+    }
+
+    func deleteSelection() {
+        if case .copy(let id) = current?.action { history.remove(id) }
     }
 
     func launch(_ operation: @escaping @MainActor () async throws -> Void) {

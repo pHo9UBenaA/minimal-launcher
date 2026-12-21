@@ -38,13 +38,18 @@ final class PaletteController: NSObject, NSApplicationDelegate, NSWindowDelegate
         model.showSettings = { [weak self] in self?.openSettings() }
         model.changeShortcut = { [weak self] shortcut in self?.register(shortcut) }
         register(model.shortcut)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+            object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.model.history.configure() }
+            }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === panel,
                   (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
             switch event.keyCode {
             case 125: model.move(1)
             case 126: model.move(-1)
-            case 53: hide()
+            case 53: model.back()
+            case 51 where event.modifierFlags.contains(.command) && model.history.visible: model.deleteSelection()
             case 43 where event.modifierFlags.contains(.command): openSettings()
             default: return event
             }
@@ -74,6 +79,7 @@ final class PaletteController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func hide() {
         panel.orderOut(nil)
         panel.contentView = nil
+        model.history.close()
         model.query = ""
     }
 

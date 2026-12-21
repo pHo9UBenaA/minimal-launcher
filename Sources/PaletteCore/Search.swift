@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Action: Hashable, Sendable {
-    case settings, clipboard
+    case settings, clipboard, copy(Int64)
     case application(URL), directory(URL)
     case web(privateMode: Bool)
 }

@@ -9,8 +9,11 @@ struct PaletteView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search for apps and commands…", text: $model.query)
+                if model.history.visible {
+                    Button { model.back() } label: { Image(systemName: "arrow.left") }
+                        .buttonStyle(.plain).help("Back (Esc)")
+                } else { Image(systemName: "magnifyingglass").foregroundStyle(.secondary) }
+                TextField(model.history.visible ? "Search Clipboard History…" : "Search for apps and commands…", text: $model.query)
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onSubmit { model.perform() }
@@ -48,7 +51,7 @@ struct PaletteView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    Text(model.query.isEmpty ? "Suggestions" : "Results")
+                    Text(model.history.visible ? "Clipboard History" : (model.query.isEmpty ? "Suggestions" : "Results"))
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
                     ForEach(model.results.indices, id: \.self) { index in
                         let item = model.results[index]
@@ -87,6 +90,9 @@ struct PaletteView: View {
             if let current = model.current {
                 Button(current.action.verb) { actionsVisible = false; model.perform() }
             }
+            if model.history.visible {
+                Button("Delete Entry    ⌘⌫") { actionsVisible = false; model.deleteSelection() }
+            }
             Button("Settings…") { actionsVisible = false; model.showSettings() }
         }.buttonStyle(.plain).padding().frame(minWidth: 180, alignment: .leading)
     }
@@ -100,6 +106,7 @@ struct PaletteView: View {
 private extension Action {
     var verb: String {
         switch self {
+        case .copy: "Copy"
         case .web: "Search"
         default: "Open"
         }
@@ -109,6 +116,7 @@ private extension Action {
         switch self {
         case .application: "Application"
         case .directory(let url): url.deletingLastPathComponent().path
+        case .copy: "Text"
         case .web: "Google"
         default: "Command"
         }
@@ -118,7 +126,7 @@ private extension Action {
         switch self {
         case .application(let url): Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
         case .directory: Image(systemName: "folder.fill").foregroundStyle(.blue).font(.title2)
-        case .clipboard: Image(systemName: "clipboard").foregroundStyle(.orange)
+        case .clipboard, .copy: Image(systemName: "clipboard").foregroundStyle(.orange)
         case .settings: Image(systemName: "gearshape.fill").font(.title2)
         case .web(let isPrivate): Image(systemName: isPrivate ? "eyeglasses" : "globe").foregroundStyle(.blue)
         }

@@ -1,10 +1,13 @@
 import SwiftUI
+import PaletteCore
 
 struct PreferencesView: View {
     @Bindable var model: PaletteModel
+    @State private var confirmClear = false
 
     var body: some View {
         @Bindable var index = model.index
+        @Bindable var history = model.history
         Form {
             Section("General") {
                 Picker("Global shortcut", selection: Binding(get: { model.shortcut }, set: { model.changeShortcut($0) })) {
@@ -51,6 +54,28 @@ struct PreferencesView: View {
                     }
                 }
             }
-        }.formStyle(.grouped).frame(width: 540, height: 550)
+            Section("Clipboard History") {
+                Toggle("Record copied text", isOn: $history.enabled)
+                Text("Stores new text locally with encryption. Some passwords may not be marked as sensitive. Turning this off stops capture but does not clear history.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Picker("Keep history for", selection: $history.retention) {
+                    ForEach(ClipboardRetention.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                LabeledContent("Pasteboard access", value: history.policy)
+                if let problem = history.problem { Text(problem).foregroundStyle(.orange) }
+                Button("Clear History…", role: .destructive) { confirmClear = true }
+                    .confirmationDialog("Delete all clipboard history?", isPresented: $confirmClear) {
+                        Button("Delete All", role: .destructive) { history.remove() }
+                    }
+            }
+            Section("Privacy") {
+                Text("Feature switches do not revoke macOS permissions. No Accessibility, Input Monitoring or Full Disk Access required.")
+                Button("Open System Settings…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+        }.formStyle(.grouped).frame(width: 540, height: 610)
     }
 }
