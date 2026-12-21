@@ -1,0 +1,80 @@
+name: macOS CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Test and package
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check macOS toolchain
+        run: |
+          swift --version
+          xcrun --show-sdk-version
+          test "$(uname -m)" = arm64
+      - name: Run release tests
+        run: Scripts/test -c release
+      - name: Build and verify disk image
+        id: package
+        run: |
+          BUILD_NUMBER="$GITHUB_RUN_NUMBER" Scripts/dmg
+          version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Save verified installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macOS-arm64
+          path: |
+            .build/dist/Command-Palette-arm64.dmg
+            .build/dist/Command-Palette-arm64.dmg.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # Create a release tag and attach the verified DMG on main only.
+    steps:
+      - name: Download this run's installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macOS-arm64
+      - name: Verify checksum
+        run: sha256sum --check Command-Palette-arm64.dmg.sha256
+      - name: Publish the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Command Palette $VERSION (build $GITHUB_RUN_NUMBER)" \
+            --notes 'Apple silicon, macOS 26.5+. Drag Command Palette into Applications. Ad-hoc signed, not notarized. See README for installation and security details.' \
+            Command-Palette-arm64.dmg Command-Palette-arm64.dmg.sha256
