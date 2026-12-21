@@ -4,6 +4,17 @@ import PaletteCore
 
 @MainActor @Observable
 final class PaletteModel {
+    let index = LocalIndex()
+    var opener = UserDefaults.standard.string(forKey: "opener") ?? "finder" {
+        didSet { UserDefaults.standard.set(opener, forKey: "opener") }
+    }
+
+    init() {
+        index.changed = { [weak self] in self?.refresh() }
+        index.reloadApps()
+        index.reloadFolders()
+    }
+
     var query = "" { didSet { refresh() } }
     var results: [Candidate] = []
     var selection = 0
@@ -29,9 +40,14 @@ final class PaletteModel {
         message = nil
         selection = 0
         results = []
-        let items = [Candidate("Settings", action: .settings)]
+        let commands = [Candidate("Settings", action: .settings)]
         let input = query
-        let task = Task.detached(priority: .userInitiated) { search(items, query: input) }
+        let apps = index.applications
+        let folders = index.folders
+        let task = Task.detached(priority: .userInitiated) {
+            let local = search(apps, query: input) + search(folders, query: input)
+            return search(commands + local, query: input)
+        }
         searchTask = task
         Task {
             let matches = await task.value
@@ -44,7 +60,22 @@ final class PaletteModel {
         guard let current else { return }
         switch current.action {
         case .settings: showSettings()
+        case .application(let url) where index.applicationsEnabled:
+            launch { try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+        case .directory(let url) where index.directoriesEnabled:
+            launch { try await self.index.openFolder(url, using: self.opener) }
         default: break
+        }
+    }
+
+    func launch(_ operation: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do {
+                try await operation()
+                dismiss()
+            } catch {
+                message = "Could not open. Check the app and permissions in Settings."
+            }
         }
     }
 }
