@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+app='.build/Command Palette.app'
+swift build -c release --product PaletteApp
+mkdir -p "$app/Contents/MacOS"
+cp Resources/Info.plist "$app/Contents/Info.plist"
+cp "$(swift build -c release --show-bin-path)/PaletteApp" "$app/Contents/MacOS/PaletteApp"
+codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" \
+    --entitlements Resources/Palette.entitlements "$app"
+codesign --verify --strict "$app"
+printf 'Built %s\n' "$app"
