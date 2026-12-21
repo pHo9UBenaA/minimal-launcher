@@ -1,0 +1,43 @@
+import Carbon.HIToolbox
+import Foundation
+
+enum Shortcut: String, CaseIterable {
+    case option = "⌥ Space"
+    case controlOption = "⌃ ⌥ Space"
+    case command = "⌘ Space"
+
+    var modifiers: UInt32 {
+        switch self {
+        case .option: UInt32(optionKey)
+        case .controlOption: UInt32(controlKey | optionKey)
+        case .command: UInt32(cmdKey)
+        }
+    }
+}
+
+@MainActor
+final class HotKey {
+    private var registration: EventHotKeyRef?
+    private let toggle: () -> Void
+    private var handler: EventHandlerRef?
+
+    init(toggle: @escaping () -> Void) {
+        self.toggle = toggle
+        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
+            guard let context else { return OSStatus(eventNotHandledErr) }
+            let key = Unmanaged<HotKey>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { key.toggle() }
+            return noErr
+        }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
+    }
+
+    func register(_ shortcut: Shortcut) -> Bool {
+        if let registration { UnregisterEventHotKey(registration) }
+        registration = nil
+        guard handler != nil else { return false }
+        let id = EventHotKeyID(signature: 0x50414C54, id: 1)
+        return RegisterEventHotKey(UInt32(kVK_Space), shortcut.modifiers, id,
+                                   GetApplicationEventTarget(), 0, &registration) == noErr
+    }
+}

@@ -2,10 +2,91 @@ import SwiftUI
 
 @main
 struct PaletteApp: App {
+    @NSApplicationDelegateAdaptor(PaletteController.self) private var controller
+
     var body: some Scene {
         MenuBarExtra("Command Palette", systemImage: "command") {
+            Button("Open Command Palette") { controller.toggle() }
+            Button("Settings…") { controller.openSettings() }.keyboardShortcut(",")
+            Divider()
             Button("Quit Command Palette") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
         }
+    }
+}
+
+private final class PalettePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+@MainActor
+final class PaletteController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let model = PaletteModel()
+    private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
+    private let panel = PalettePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                     backing: .buffered, defer: false)
+    private lazy var settings = NSWindow(contentViewController: NSHostingController(rootView: PreferencesView(model: model)))
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.delegate = self
+        model.dismiss = { [weak self] in self?.hide() }
+        model.showSettings = { [weak self] in self?.openSettings() }
+        model.changeShortcut = { [weak self] shortcut in self?.register(shortcut) }
+        register(model.shortcut)
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.window === panel,
+                  (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+            switch event.keyCode {
+            case 125: model.move(1)
+            case 126: model.move(-1)
+            case 53: hide()
+            case 43 where event.modifierFlags.contains(.command): openSettings()
+            default: return event
+            }
+            return nil
+        }
+    }
+
+    private func register(_ shortcut: Shortcut) {
+        model.shortcut = shortcut
+        model.shortcutActive = hotKey.register(shortcut)
+        UserDefaults.standard.set(shortcut.rawValue, forKey: "shortcut")
+    }
+
+    func toggle() {
+        if panel.isVisible { hide(); return }
+        model.query = ""
+        panel.contentView = NSHostingView(rootView: PaletteView(model: model))
+        panel.setContentSize(NSSize(width: 680, height: 448))
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        if let frame = screen?.visibleFrame {
+            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2,
+                                         y: frame.midY - panel.frame.height / 2))
+        }
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func hide() {
+        panel.orderOut(nil)
+        panel.contentView = nil
+        model.query = ""
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if panel.isVisible && panel.attachedSheet == nil { hide() }
+    }
+
+    func openSettings() {
+        hide()
+        settings.title = "Command Palette Settings"
+        settings.isReleasedWhenClosed = false
+        settings.center()
+        NSApp.activate(ignoringOtherApps: true)
+        settings.makeKeyAndOrderFront(nil)
     }
 }
