@@ -1,15 +1,33 @@
+import ServiceManagement
 import SwiftUI
 import LauncherCore
 
 struct PreferencesView: View {
     @Bindable var model: LauncherModel
     @State private var confirmClear = false
+    @State private var loginItem = LoginItemSetting(service: SMAppService.mainApp)
 
     var body: some View {
         @Bindable var index = model.index
         @Bindable var history = model.history
         Form {
             Section("General") {
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { loginItem.enabled }, set: { loginItem.setEnabled($0) }
+                ))
+                .disabled(loginItem.needsApproval)
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                    loginItem.refresh()
+                }
+                if loginItem.needsApproval {
+                    Text("Allow Minimal Launcher in System Settings to launch at login.")
+                }
+                if let error = loginItem.error {
+                    Text("Could not change Launch at Login. \(error)").foregroundStyle(.orange)
+                }
+                if loginItem.needsApproval || loginItem.error != nil {
+                    Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                }
                 Picker("Global shortcut", selection: Binding(get: { model.shortcut }, set: { model.changeShortcut($0) })) {
                     ForEach(Shortcut.allCases, id: \.self) { Text($0.rawValue) }
                 }

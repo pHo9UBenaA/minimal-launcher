@@ -45,7 +45,7 @@ This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. Fo
 
 Saved shortcuts take precedence. If Spotlight uses ⌘ Space, change its shortcut in **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**, or choose another shortcut in the launcher's **⌘ → Settings → Global shortcut**.
 
-To start at login, add **Minimal Launcher** from Applications under **System Settings → General → Login Items & Extensions → Open at Login**.
+To start at login, turn on **⌘ → Settings → General → Launch at Login**. If macOS requires approval, click **Open Login Items…** and allow Minimal Launcher.
 
 - **Applications:** search by app name or localized display name. Choose **Refresh Index** after installing an app or moving folders.
 - **Directories:** select **Add Search Folder** in Settings. Only selected trees are indexed, using read-only bookmarks. Pick Finder or Zed as the opener. Removing a root drops it from the index; disabling search retains the selection.
