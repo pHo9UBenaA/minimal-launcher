@@ -13,14 +13,15 @@ struct LauncherView: View {
                         .buttonStyle(.plain).help("Back (Esc)")
                 } else { Image(systemName: "magnifyingglass").foregroundStyle(.secondary) }
                 SearchField(field: searchField, model: model)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button { model.showSettings() } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Settings (⌘,)")
             }
-            .font(.system(size: 19)).padding(.horizontal, 20).frame(height: 64)
+            .font(.system(size: 17)).padding(.horizontal, 20).frame(height: 52, alignment: .center)
             Divider()
             results.overlay(alignment: .bottomTrailing) {
                 if model.actionsVisible {
-                    actions.background(.thickMaterial, in: .rect(cornerRadius: 12))
+                    actions.paletteSurface()
                         .shadow(color: .black.opacity(0.22), radius: 12, y: 3).padding(10)
                 }
             }
@@ -31,19 +32,17 @@ struct LauncherView: View {
                 Spacer()
                 if let current = model.current {
                     Text(current.action.verb).foregroundStyle(.primary)
-                    key("↩")
+                    shortcut("↩")
                     Divider().frame(height: 15)
                 }
-                Button { model.actionsVisible.toggle() } label: { HStack { Text("Actions"); key("⌘ K") } }
+                Button { model.actionsVisible.toggle() } label: { HStack { Text("Actions"); shortcut("⌘", "K") } }
                     .buttonStyle(.plain).keyboardShortcut("k")
             }
             .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
             .padding(.horizontal, 16).frame(height: 42).background(.primary.opacity(0.035))
         }
         .frame(width: 680, height: 448)
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.14)))
+        .paletteSurface()
     }
 
     private var results: some View {
@@ -54,7 +53,8 @@ struct LauncherView: View {
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
                     ForEach(model.results.enumerated(), id: \.offset) { index, item in
                         Button {
-                            guard model.results.indices.contains(index), model.results[index].action == item.action else { return }
+                            guard !model.searching, model.results.indices.contains(index),
+                                  model.results[index].action == item.action else { return }
                             model.selection = index
                             model.perform()
                         } label: {
@@ -65,9 +65,7 @@ struct LauncherView: View {
                                 Text(item.action.detail).font(.caption).foregroundStyle(.secondary)
                                     .lineLimit(1).truncationMode(.middle)
                             }
-                            .padding(.horizontal, 12).frame(height: 40)
-                            .background(.primary.opacity(model.selection == index ? 0.10 : 0), in: .rect(cornerRadius: 8))
-                            .contentShape(Rectangle())
+                            .paletteRow(highlighted: model.selection == index)
                         }
                         .buttonStyle(.plain).id(index)
                         .accessibilityAddTraits(model.selection == index ? .isSelected : [])
@@ -75,7 +73,9 @@ struct LauncherView: View {
                 }.padding(8)
             }
             .onChange(of: model.selection) { _, index in proxy.scrollTo(index) }
-            .onChange(of: model.query) { proxy.scrollTo(0, anchor: .top) }
+            .onChange(of: model.searching) { _, searching in
+                if !searching { proxy.scrollTo(0, anchor: .top) }
+            }
             .overlay {
                 if model.results.isEmpty && !model.searching {
                     ContentUnavailableView("No Results", systemImage: "magnifyingglass")
@@ -85,20 +85,59 @@ struct LauncherView: View {
     }
 
     private var actions: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let current = model.current {
-                Button(current.action.verb) { model.perform() }
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Actions").font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
+            if let current = model.current, !model.searching {
+                Button { model.perform() } label: {
+                    HStack { Text(current.action.verb); Spacer(); shortcut("↩") }
+                }
+                if model.history.visible {
+                    Button {
+                        model.actionsVisible = false
+                        model.deleteSelection()
+                    } label: {
+                        HStack { Text("Delete Entry"); Spacer(); shortcut("⌘", "⌫") }
+                    }
+                }
             }
-            if model.history.visible {
-                Button("Delete Entry    ⌘⌫") { model.actionsVisible = false; model.deleteSelection() }
+            Button { model.showSettings() } label: {
+                HStack { Text("Settings…"); Spacer(); shortcut("⌘", ",") }
             }
-            Button("Settings…    ⌘,") { model.showSettings() }
-        }.buttonStyle(.plain).padding().frame(minWidth: 180, alignment: .leading)
+        }
+        .buttonStyle(ActionRowStyle()).padding(8).frame(width: 240)
     }
 
-    private func key(_ label: String) -> some View {
-        Text(label).padding(.horizontal, 5).padding(.vertical, 2)
-            .background(.primary.opacity(0.09), in: .rect(cornerRadius: 4))
+    private func shortcut(_ keys: String...) -> some View {
+        HStack(spacing: 3) {
+            ForEach(keys, id: \.self) { key in
+                Text(key).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(.primary.opacity(0.09), in: .rect(cornerRadius: 4))
+            }
+        }
+    }
+}
+
+private struct ActionRowStyle: ButtonStyle {
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.paletteRow(highlighted: hovered || configuration.isPressed)
+            .onHover { hovered = $0 }
+    }
+}
+
+private extension View {
+    func paletteSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18)
+        return background(.regularMaterial).clipShape(shape)
+            .overlay(shape.strokeBorder(.primary.opacity(0.14)))
+    }
+
+    func paletteRow(highlighted: Bool) -> some View {
+        padding(.horizontal, 12).frame(height: 40)
+            .background(.primary.opacity(highlighted ? 0.10 : 0), in: .rect(cornerRadius: 8))
+            .contentShape(Rectangle())
     }
 }
 
@@ -112,7 +151,7 @@ private struct SearchField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 19)
+        field.font = .systemFont(ofSize: 17)
         field.usesSingleLineMode = true
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)

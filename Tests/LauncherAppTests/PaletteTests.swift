@@ -1,5 +1,7 @@
 import AppKit
+import SwiftUI
 import Testing
+import LauncherCore
 @testable import LauncherApp
 
 @MainActor @Test func focusedSearchNavigatesResultsWithoutTakingOverEditingShortcuts() throws {
@@ -25,6 +27,40 @@ import Testing
     #expect(try step(0, "a", .control) == nil)
     panel.makeFirstResponder(nil)
     #expect(try step(35, "p", .control) == nil)
+}
+
+@MainActor @Test func searchFieldIsCenteredInTheHeader() {
+    _ = NSApplication.shared
+    let field = NSTextField()
+    let view = NSHostingView(rootView: LauncherView(model: LauncherModel(), searchField: field))
+    view.frame.size = NSSize(width: 680, height: 448)
+    view.layoutSubtreeIfNeeded()
+    let frame = field.convert(field.bounds, to: view)
+    let centerFromTop = view.isFlipped ? frame.midY : view.bounds.height - frame.midY
+    #expect(abs(centerFromTop - 26) <= 1)
+    #expect(abs(frame.height - field.intrinsicContentSize.height) <= 1)
+}
+
+@MainActor @Test func typingKeepsRowsUntilTheLatestSearchFinishes() async throws {
+    let model = LauncherModel()
+    model.results = [Candidate("Previous", action: .clipboard)]
+    var openedSettings = false
+    model.showSettings = { openedSettings = true }
+
+    for prefix in ["s", "se", "settings"] {
+        model.query = prefix
+        #expect(model.current?.title == "Previous")
+        #expect(model.searching)
+    }
+    model.perform()
+    #expect(!openedSettings)
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(model.current?.title == "Previous")
+    for _ in 0..<100 where model.searching {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(model.current?.action == .settings)
+    #expect(openedSettings)
 }
 
 @MainActor @Test func slashOnlyFocusesAnUnfocusedSearchField() {

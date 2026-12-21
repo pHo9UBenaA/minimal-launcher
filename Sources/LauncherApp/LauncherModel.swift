@@ -20,7 +20,7 @@ final class LauncherModel {
         didSet { UserDefaults.standard.set(opener, forKey: "opener") }
     }
 
-    init() {
+    func start() {
         history.changed = { [weak self] in self?.refresh() }
         history.configure()
         index.changed = { [weak self] in self?.refresh() }
@@ -28,7 +28,8 @@ final class LauncherModel {
         index.reloadFolders()
     }
 
-    var query = "" { didSet { refresh() } }
+    var query = "" { didSet { refresh(debounce: !query.isEmpty) } }
+    private static let searchDelay: Duration = .milliseconds(100)
     var results: [Candidate] = []
     var selection = 0
     var actionsVisible = false
@@ -48,7 +49,7 @@ final class LauncherModel {
     }
 
     func move(_ step: Int) {
-        guard !results.isEmpty else { return }
+        guard !searching, !results.isEmpty else { return }
         selection = (selection + step + results.count) % results.count
     }
 
@@ -63,21 +64,27 @@ final class LauncherModel {
         return .launcher(commands: commands, applications: index.applications, folders: index.folders, web: web)
     }
 
-    func refresh() {
+    func refresh(debounce: Bool = false) {
         searchTask?.cancel()
         revision += 1
         let request = revision
         submitWhenReady = false
         actionsVisible = false
         message = history.visible ? history.problem : nil
-        selection = 0
-        results = []
+        if !debounce {
+            selection = 0
+            results = []
+        }
         searching = true
-        let task = Task.detached(priority: .userInitiated) { [scope, query] in scope.matches(query) }
+        let task = Task.detached(priority: .userInitiated) { [scope, query, delay = Self.searchDelay] in
+            if debounce { try? await Task.sleep(for: delay) }
+            return Task.isCancelled ? [] : scope.matches(query)
+        }
         searchTask = task
         Task {
             let matches = await task.value
             guard request == revision else { return }
+            selection = 0
             results = matches
             searching = false
             searchTask = nil
@@ -117,7 +124,8 @@ final class LauncherModel {
     }
 
     func deleteSelection() {
-        if case .copy(let id) = current?.action { history.remove(id) }
+        guard !searching, case .copy(let id) = current?.action else { return }
+        history.remove(id)
     }
 
     func launch(_ operation: @escaping @MainActor () async throws -> Void) {

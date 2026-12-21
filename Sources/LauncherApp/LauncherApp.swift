@@ -51,6 +51,7 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
     private lazy var settings = NSWindow(contentViewController: NSHostingController(rootView: PreferencesView(model: model)))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        model.start()
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.isOpaque = false
