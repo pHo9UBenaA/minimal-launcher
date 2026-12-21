@@ -3,13 +3,16 @@ set -eu
 cd "$(dirname "$0")/.."
 app='.build/Command Palette.app'
 swift build -c release --product PaletteApp
+rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+if [ -n "${BUILD_NUMBER:-}" ]; then
+    plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$app/Contents/Info.plist"
+fi
 cp "$(swift build -c release --show-bin-path)/PaletteApp" "$app/Contents/MacOS/PaletteApp"
 permissions=.build/Palette.entitlements
 cp Resources/Palette.entitlements "$permissions"
 script="$app/Contents/Resources/Incognito.scpt"
-rm -f "$script"
 if [ "${CHROME_AUTOMATION:-0}" = 1 ]; then
     mkdir -p "$app/Contents/Resources"
     osacompile -o "$script" Resources/Incognito.applescript

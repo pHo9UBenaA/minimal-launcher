@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+Scripts/package
+
+app='Command Palette.app'
+arch=$(uname -m)
+image="Command-Palette-$arch.dmg"
+work=$(mktemp -d "$PWD/.build/dmg.XXXXXX")
+mounted=false
+cleanup() {
+    if [ "$mounted" = true ]; then
+        hdiutil detach "$work/mount" -quiet || return 1
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$work/source" "$work/mount"
+ditto ".build/$app" "$work/source/$app"
+ln -s /Applications "$work/source/Applications"
+hdiutil create -quiet -volname 'Command Palette' -srcfolder "$work/source" \
+    -format UDZO -fs HFS+ "$work/$image"
+hdiutil verify -quiet "$work/$image"
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mount" -quiet "$work/$image"
+mounted=true
+codesign --verify --strict "$work/mount/$app"
+lipo "$work/mount/$app/Contents/MacOS/PaletteApp" -verify_arch "$arch"
+test "$(readlink "$work/mount/Applications")" = /Applications
+hdiutil detach "$work/mount" -quiet
+mounted=false
+mkdir -p .build/dist
+mv "$work/$image" .build/dist/
+cd .build/dist
+shasum -a 256 "$image" > "$image.sha256"
+shasum -a 256 -c "$image.sha256"
