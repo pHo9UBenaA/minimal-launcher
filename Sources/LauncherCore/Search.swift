@@ -11,12 +11,14 @@ public struct Candidate: Sendable {
     public let action: Action
     fileprivate let key: String
     fileprivate let ascii: Bool
+    fileprivate let aliases: [String]
 
-    public init(_ title: String, action: Action) {
+    public init(_ title: String, action: Action, aliases: [String] = []) {
         self.title = title
         self.action = action
         key = normalized(title)
         ascii = key.utf8.allSatisfy { $0 < 128 }
+        self.aliases = aliases.isEmpty ? [] : Array(Set(aliases.map(normalized)).subtracting([key]))
     }
 }
 
@@ -64,7 +66,13 @@ public func search(_ items: [Candidate], query: String, limit: Int = 50) -> [Can
     var buckets = Array(repeating: [Candidate](), count: Rank.allCases.count)
     for item in items {
         if Task.isCancelled { return [] }
-        let match = item.ascii ? asciiRank(item.key, query: bytes) : rank(item.key, query: needle)
+        var match = item.ascii ? asciiRank(item.key, query: bytes) : rank(item.key, query: needle)
+        for alias in item.aliases {
+            if match == .exact { break }
+            guard let alternative = rank(alias, query: needle) else { continue }
+            if let current = match, current.rawValue <= alternative.rawValue { continue }
+            match = alternative
+        }
         guard let rank = match else { continue }
         if buckets[rank.rawValue].count < limit { buckets[rank.rawValue].append(item) }
         if buckets[Rank.exact.rawValue].count == limit { break }

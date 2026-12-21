@@ -14,11 +14,29 @@ import LauncherCore
     #expect(matches(["日本語", "日本", "本日"], "日本") == ["日本", "日本語"])
     #expect(matches(["日本語", "にほんご"], "日語") == ["日本語"])
     #expect(matches(["apple", "example"], "🍎").isEmpty)
+    #expect(matches(["あい"], "ぁ").isEmpty)
 }
 
 @Test func unrelatedDirectoriesDoNotMatchTheirParentPath() {
     let item = Candidate("project", action: .directory(URL(filePath: "/work/project")))
     #expect(search([item], query: "work").isEmpty)
+}
+
+@Test func bestNameDeterminesRankWithoutDuplicatingResults() {
+    let item = Candidate("My System", action: .settings, aliases: ["System", "システム"])
+    let other = Candidate("System Settings", action: .clipboard)
+    #expect(search([other, item], query: "system").map(\.action) == [.settings, .clipboard])
+    #expect(search([item], query: "My System").count == 1)
+}
+
+@Test func localizedAliasPrefixesAlwaysFindTheCandidate() {
+    var random = SeededGenerator(seed: 42)
+    for _ in 0..<100 {
+        let alias = "システム\(random.next())"
+        let candidate = Candidate("Settings", action: .settings, aliases: [alias])
+        let query = String(alias.prefix(Int.random(in: 1...alias.count, using: &random)))
+        #expect(search([candidate], query: query).count == 1)
+    }
 }
 
 @Test func limitingSearchPreservesBestMatches() {
