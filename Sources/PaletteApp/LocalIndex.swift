@@ -61,7 +61,10 @@ final class LocalIndex {
     @ObservationIgnored private var folderTask: Task<[Candidate], Never>?
     private var bookmarks: [Data] = []
 
-    init() {
+    private var restored = false
+
+    private func restoreFolders() {
+        restored = true
         for data in defaults.array(forKey: "roots") as? [Data] ?? [] {
             do {
                 var stale = false
@@ -110,6 +113,7 @@ final class LocalIndex {
 
     func reloadApps() {
         appTask?.cancel()
+        appTask = nil
         applications = []
         changed()
         guard applicationsEnabled else { return }
@@ -117,7 +121,8 @@ final class LocalIndex {
         appTask = task
         Task {
             let items = await task.value
-            guard !task.isCancelled else { return }
+            guard appTask == task, applicationsEnabled else { return }
+            appTask = nil
             applications = items
             changed()
         }
@@ -125,14 +130,17 @@ final class LocalIndex {
 
     func reloadFolders() {
         folderTask?.cancel()
+        folderTask = nil
         folders = []
         changed()
         guard directoriesEnabled else { return }
+        if !restored { restoreFolders() }
         let task = Task.detached(priority: .utility) { [roots] in LocalScanner.directories(roots) }
         folderTask = task
         Task {
             let items = await task.value
-            guard !task.isCancelled else { return }
+            guard folderTask == task, directoriesEnabled else { return }
+            folderTask = nil
             folders = items
             changed()
         }
