@@ -1,0 +1,7 @@
+executable: /bin/sh
+arguments:
+  - Scripts/test
+exclude:
+  - Package.swift
+  - Sources/PaletteApp
+  - Tests

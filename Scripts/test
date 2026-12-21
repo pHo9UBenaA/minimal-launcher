@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+# Some standalone Command Line Tools ship Testing outside SwiftPM's search paths.
+developer="$(xcode-select -p)/Library/Developer"
+if [ -d "$developer/Frameworks/Testing.framework" ]; then
+    set -- -Xswiftc "-F$developer/Frameworks" \
+        -Xlinker -rpath -Xlinker "$developer/Frameworks" \
+        -Xlinker -rpath -Xlinker "$developer/usr/lib" "$@"
+fi
+exec swift test --disable-xctest --enable-swift-testing "$@"
