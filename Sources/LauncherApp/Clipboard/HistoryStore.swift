@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import PaletteCore
+import LauncherCore
 import SQLite3
 
 struct HistoryItem: Identifiable, Sendable {

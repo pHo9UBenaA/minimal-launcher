@@ -9,7 +9,7 @@ enum HistoryError: Error {
 func historyKey() throws -> SymmetricKey {
     let item: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: Bundle.main.bundleIdentifier ?? "org.mac-command-palette.Palette",
+        kSecAttrService as String: Bundle.main.bundleIdentifier ?? "io.github.pho9ubenaa.minimal-launcher",
         kSecAttrAccount as String: "clipboard-history-v1",
         kSecAttrSynchronizable as String: false,
     ]

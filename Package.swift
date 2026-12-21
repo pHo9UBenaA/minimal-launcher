@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacCommandPalette",
+    name: "MinimalLauncher",
     platforms: [.macOS("26.5")],
     targets: [
-        .target(name: "PaletteCore"),
-        .executableTarget(name: "PaletteApp", dependencies: ["PaletteCore"]),
-        .testTarget(name: "PaletteCoreTests", dependencies: ["PaletteCore"]),
-        .testTarget(name: "PaletteAppTests", dependencies: ["PaletteApp", "PaletteCore"]),
+        .target(name: "LauncherCore"),
+        .executableTarget(name: "LauncherApp", dependencies: ["LauncherCore"]),
+        .testTarget(name: "LauncherCoreTests", dependencies: ["LauncherCore"]),
+        .testTarget(name: "LauncherAppTests", dependencies: ["LauncherApp", "LauncherCore"]),
     ]
 )

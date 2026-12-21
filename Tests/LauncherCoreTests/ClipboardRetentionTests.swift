@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import PaletteCore
+import LauncherCore
 
 @Test(arguments: [-1.0, 0.0, 1.0])
 func defaultRetentionExpiresAtExactly24Hours(offset: TimeInterval) {

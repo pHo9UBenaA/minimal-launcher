@@ -1,9 +1,9 @@
 import AppKit
 import Observation
-import PaletteCore
+import LauncherCore
 
 @MainActor @Observable
-final class PaletteModel {
+final class LauncherModel {
     let index = LocalIndex()
     let history = ClipboardHistory()
     var browserID = UserDefaults.standard.string(forKey: "browser") ?? "com.google.Chrome" {
@@ -60,7 +60,7 @@ final class PaletteModel {
         if webEnabled, let browser {
             web = privateEnabled && browser.supportsPrivateSearch ? .privateAvailable : .regular
         }
-        return .palette(commands: commands, applications: index.applications, folders: index.folders, web: web)
+        return .launcher(commands: commands, applications: index.applications, folders: index.folders, web: web)
     }
 
     func refresh() {

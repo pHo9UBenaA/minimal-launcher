@@ -1,6 +1,6 @@
 import AppKit
 import Carbon
-import PaletteCore
+import LauncherCore
 
 @MainActor let browsers = [
     Browser(id: "com.google.Chrome", label: "Google Chrome", regular: { url in

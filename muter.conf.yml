@@ -3,5 +3,5 @@ arguments:
   - Scripts/test
 exclude:
   - Package.swift
-  - Sources/PaletteApp
+  - Sources/LauncherApp
   - Tests

@@ -6,13 +6,13 @@ public enum WebMode: Sendable {
 
 public enum SearchScope: Sendable {
     case history([Candidate])
-    case palette(commands: [Candidate], applications: [Candidate], folders: [Candidate], web: WebMode)
+    case launcher(commands: [Candidate], applications: [Candidate], folders: [Candidate], web: WebMode)
 
     public func matches(_ input: String) -> [Candidate] {
         switch self {
         case .history(let clips):
             return search(clips, query: input, limit: clips.count)
-        case let .palette(commands, applications, folders, web):
+        case let .launcher(commands, applications, folders, web):
             let local = search(applications, query: input) + search(folders, query: input)
             var results = search(commands + local, query: input)
             guard web != .off, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

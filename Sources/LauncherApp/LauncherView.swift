@@ -1,8 +1,8 @@
 import SwiftUI
-import PaletteCore
+import LauncherCore
 
-struct PaletteView: View {
-    @Bindable var model: PaletteModel
+struct LauncherView: View {
+    @Bindable var model: LauncherModel
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -30,7 +30,7 @@ struct PaletteView: View {
             Divider()
             HStack(spacing: 10) {
                 Image(systemName: "command.square.fill").font(.title3)
-                Text(model.message ?? "Command Palette").lineLimit(1)
+                Text(model.message ?? "Minimal Launcher").lineLimit(1)
                 Spacer()
                 if let current = model.current {
                     Text(current.action.verb).foregroundStyle(.primary)
