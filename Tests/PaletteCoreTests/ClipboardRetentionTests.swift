@@ -10,6 +10,16 @@ func defaultRetentionExpiresAtExactly24Hours(offset: TimeInterval) {
     #expect(expired == (offset >= 0))
 }
 
+@Test func calendarRetentionHandlesLeapYearsAndUnlimited() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let copy = try #require(calendar.date(from: DateComponents(year: 2024, month: 1, day: 31)))
+    let deadline = try #require(calendar.date(from: DateComponents(year: 2024, month: 2, day: 29)))
+    #expect(ClipboardRetention.month.deadline(for: copy, calendar: calendar) == deadline)
+    #expect(ClipboardRetention.unlimited.deadline(for: copy) == nil)
+    #expect(ClipboardRetention.unlimited.isExpired(copiedAt: copy, now: .distantFuture) == false)
+}
+
 @Test func expirationDependsOnElapsedTimeNotCopyDate() {
     var random = SeededGenerator(seed: 42)
     let retention = ClipboardRetention.default

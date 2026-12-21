@@ -8,5 +8,6 @@ let package = Package(
         .target(name: "PaletteCore"),
         .executableTarget(name: "PaletteApp", dependencies: ["PaletteCore"]),
         .testTarget(name: "PaletteCoreTests", dependencies: ["PaletteCore"]),
+        .testTarget(name: "PaletteAppTests", dependencies: ["PaletteApp", "PaletteCore"]),
     ]
 )
