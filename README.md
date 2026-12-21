@@ -1,19 +1,60 @@
 # Mac Command Palette
 
-A native macOS command palette in development. The current app is a menu bar shell with a Quit action. The [architecture](docs/architecture.md) describes the planned features and permissions.
+A keyboard-first macOS launcher for apps, folders, Google searches and local text clipboard history. Requires macOS 26.5 or later. No third-party runtime or network entitlement.
+
+## Build and open
+
+Use Swift 6 with the macOS 26.5 SDK or newer. From the repository root:
+
+```sh
+Scripts/package
+open '.build/Command Palette.app'
+```
+
+This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. For a consistent signing identity across builds, set `SIGN_IDENTITY` to your local code signing identity. Quit the running app before rebuilding. An ad-hoc rebuild may require renewed access to Keychain or macOS permissions. Use the app bundle, not `swift run`, to test permissions.
+
+## Use
+
+| Shortcut | Action |
+| --- | --- |
+| ⌥ Space | Show or hide the palette |
+| ↑ / ↓ | Select a result |
+| Return | Open the selected item or copy a history entry |
+| ⌘ K | Toggle actions |
+| ⌘ , | Open Settings |
+| ⌘ Delete | Delete the selected history entry |
+| Esc | Close actions, go back or hide the palette |
+
+If the shortcut is taken, choose **Settings** from the menu bar's ⌘ icon and select another shortcut. Leave ⌘ Space assigned to your existing launcher while trying the app.
+
+- **Applications:** search by name. Choose **Refresh Index** after installing an app or moving folders.
+- **Directories:** select **Add Search Folder** in Settings. Only selected trees are indexed, using read-only bookmarks. Pick Finder or Zed as the opener. Removing a root drops it from the index; disabling search retains the selection.
+- **Web:** type a query, select the Google action and press Return. Only Chrome is registered. The app does not send queries while typing.
+- **Clipboard:** enable **Record copied text**, then copy text and open **Clipboard History**. Return copies an entry; paste manually with ⌘ V. If access is set to Ask or Deny, monitoring pauses. Use macOS System Settings to change the policy.
+
+History is off by default. Text is encrypted with AES-GCM in a local SQLite database using a nonsynchronizing Keychain key. Timestamps remain readable. The default lifetime is 24 hours. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
+
+### Optional Chrome automation
+
+The standard build cannot automate Chrome. The following build adds a Chrome-specific Apple Events sandbox exception. **Automation consent allows more than opening a private window.** Use this experimental variant only if you accept that permission:
+
+```sh
+CHROME_AUTOMATION=1 Scripts/package
+open '.build/Command Palette.app'
+```
+
+Enable **Private window action** in Settings. Test with a non-sensitive query first, both when Chrome is closed and when it is already open. Verify that Chrome opens an Incognito window. If permission is denied or private mode is unavailable, the action must not retry as a regular search. Rebuild without the flag to remove the capability. Feature switches do not revoke macOS permissions.
 
 ## Development
 
-Use macOS 26.5 or later and a Swift 6 toolchain with the macOS 26.5 SDK or newer. Run from the repository root:
-
 ```sh
-swift build -c release
 Scripts/test
+Scripts/test -c release --enable-code-coverage
+swiftc -O Sources/PaletteCore/Search.swift Benchmarks/SearchBenchmark.swift -o .build/search-benchmark
+.build/search-benchmark
 ```
 
-`Scripts/test` passes arguments to Swift Testing via SwiftPM and resolves the standalone Command Line Tools framework paths. Use `Scripts/test --enable-code-coverage` to collect coverage. The default suite includes seeded retention checks and randomized UTF-8 query inputs. It does not access the system clipboard or open a browser.
-
-`swift run PaletteApp` starts the development shell. Do not use this unbundled executable to validate sandbox permissions.
+`Scripts/test` resolves Swift Testing framework paths for standalone Command Line Tools. Tests use synthetic data, a unique pasteboard, temporary databases and injected keys. The benchmark measures ranking over 20,000 synthetic names, not panel presentation time.
 
 ### Mutation testing
 
