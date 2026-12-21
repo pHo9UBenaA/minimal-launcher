@@ -35,6 +35,22 @@ struct PreferencesView: View {
                 }
                 Button("Refresh Index") { model.index.reloadApps(); model.index.reloadFolders() }
             }
+            Section("Web search") {
+                Toggle("Search Google", isOn: $model.webEnabled)
+                if model.webEnabled {
+                    Picker("Browser", selection: $model.browserID) {
+                        ForEach(browsers) { Text($0.label).tag($0.id) }
+                    }
+                    if model.browser?.supportsPrivateSearch == true {
+                        Toggle("Private window action", isOn: $model.privateEnabled)
+                        Text("Requires Automation. macOS grants control of Chrome, not just private windows. Permission is requested on use.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Private search unavailable in this build. No browser automation requested.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }.formStyle(.grouped).frame(width: 540, height: 550)
     }
 }

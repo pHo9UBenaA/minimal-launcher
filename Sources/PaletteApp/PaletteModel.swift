@@ -5,6 +5,16 @@ import PaletteCore
 @MainActor @Observable
 final class PaletteModel {
     let index = LocalIndex()
+    var browserID = UserDefaults.standard.string(forKey: "browser") ?? "com.google.Chrome" {
+        didSet { UserDefaults.standard.set(browserID, forKey: "browser"); refresh() }
+    }
+    var browser: Browser? { browsers.first { $0.id == browserID } }
+    var webEnabled = UserDefaults.standard.object(forKey: "web") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(webEnabled, forKey: "web"); refresh() }
+    }
+    var privateEnabled = UserDefaults.standard.bool(forKey: "privateSearch") {
+        didSet { UserDefaults.standard.set(privateEnabled, forKey: "privateSearch"); refresh() }
+    }
     var opener = UserDefaults.standard.string(forKey: "opener") ?? "finder" {
         didSet { UserDefaults.standard.set(opener, forKey: "opener") }
     }
@@ -53,6 +63,12 @@ final class PaletteModel {
             let matches = await task.value
             guard !task.isCancelled else { return }
             results = matches
+            if webEnabled, let browser, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                results.append(Candidate("Search Google for “\(input)”", action: .web(privateMode: false)))
+                if privateEnabled && browser.supportsPrivateSearch {
+                    results.append(Candidate("Search in Private Window", action: .web(privateMode: true)))
+                }
+            }
         }
     }
 
@@ -64,6 +80,10 @@ final class PaletteModel {
             launch { try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
         case .directory(let url) where index.directoriesEnabled:
             launch { try await self.index.openFolder(url, using: self.opener) }
+        case .web(let isPrivate) where webEnabled:
+            guard let browser, !isPrivate || privateEnabled else { return }
+            let input = query
+            launch { try await browser.search(input, privateMode: isPrivate) }
         default: break
         }
     }

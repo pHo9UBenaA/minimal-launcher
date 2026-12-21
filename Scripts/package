@@ -6,7 +6,19 @@ swift build -c release --product PaletteApp
 mkdir -p "$app/Contents/MacOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp "$(swift build -c release --show-bin-path)/PaletteApp" "$app/Contents/MacOS/PaletteApp"
+permissions=.build/Palette.entitlements
+cp Resources/Palette.entitlements "$permissions"
+script="$app/Contents/Resources/Incognito.scpt"
+rm -f "$script"
+if [ "${CHROME_AUTOMATION:-0}" = 1 ]; then
+    mkdir -p "$app/Contents/Resources"
+    osacompile -o "$script" Resources/Incognito.applescript
+    plutil -insert NSAppleEventsUsageDescription -string 'Create a private Google Chrome window for a search you requested.' "$app/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.automation.apple-events bool true' \
+        -c 'Add :com.apple.security.temporary-exception.apple-events array' \
+        -c 'Add :com.apple.security.temporary-exception.apple-events:0 string com.google.Chrome' "$permissions"
+fi
 codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" \
-    --entitlements Resources/Palette.entitlements "$app"
+    --entitlements "$permissions" "$app"
 codesign --verify --strict "$app"
 printf 'Built %s\n' "$app"
