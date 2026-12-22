@@ -63,6 +63,22 @@ import LauncherCore
     #expect(openedSettings)
 }
 
+@MainActor @Test(arguments: [false, true])
+func launchDismissesOnceBeforeOpeningAndReportsOnlyFailures(fails: Bool) async {
+    let model = LauncherModel()
+    var events: [String] = []
+    model.dismiss = { events.append("dismiss") }
+    model.showLaunchError = { events.append("error") }
+
+    let task = model.launch {
+        events.append("open")
+        if fails { throw CocoaError(.fileNoSuchFile) }
+    }
+    #expect(events == ["dismiss"])
+    await task.value
+    #expect(events == (fails ? ["dismiss", "open", "error"] : ["dismiss", "open"]))
+}
+
 @MainActor @Test func slashOnlyFocusesAnUnfocusedSearchField() {
     _ = NSApplication.shared
     let panel = LauncherPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],

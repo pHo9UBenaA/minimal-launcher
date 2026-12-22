@@ -60,6 +60,13 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
         panel.delegate = self
         model.dismiss = { [weak self] in self?.hide() }
         model.showSettings = { [weak self] in self?.openSettings() }
+        model.showLaunchError = {
+            let alert = NSAlert()
+            alert.messageText = "Could not open the selected item."
+            alert.informativeText = "Check the app and its permissions in Settings."
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
         model.changeShortcut = { [weak self] shortcut in self?.register(shortcut) }
         register(model.shortcut)
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,

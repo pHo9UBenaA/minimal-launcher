@@ -41,6 +41,7 @@ final class LauncherModel {
     var shortcutActive = false
     var showSettings: () -> Void = {}
     var dismiss: () -> Void = {}
+    var showLaunchError: () -> Void = {}
     var changeShortcut: (Shortcut) -> Void = { _ in }
     @ObservationIgnored private var searchTask: Task<[Candidate], Never>?
 
@@ -128,13 +129,14 @@ final class LauncherModel {
         history.remove(id)
     }
 
-    func launch(_ operation: @escaping @MainActor () async throws -> Void) {
-        Task {
+    @discardableResult
+    func launch(_ operation: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
+        dismiss()
+        return Task {
             do {
                 try await operation()
-                dismiss()
             } catch {
-                message = "Could not open. Check the app and permissions in Settings."
+                showLaunchError()
             }
         }
     }
