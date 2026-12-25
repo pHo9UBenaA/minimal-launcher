@@ -9,11 +9,17 @@ public enum Action: Hashable, Sendable {
 public struct Candidate: Sendable {
     public let title: String
     public let action: Action
+    public let appID: String?
     fileprivate let key: String
     fileprivate let ascii: Bool
     fileprivate let aliases: [String]
 
-    public init(_ title: String, action: Action, aliases: [String] = []) {
+    public init(_ title: String, action: Action, aliases: [String] = [], appID: String? = nil) {
+        if case .application(let url) = action {
+            self.appID = appID ?? url.path
+        } else {
+            self.appID = nil
+        }
         self.title = title
         self.action = action
         key = normalized(title)
@@ -56,26 +62,41 @@ private func rank(_ key: String, query: String) -> Rank? {
     return .subsequence
 }
 
-public func search(_ items: [Candidate], query: String, limit: Int = 50) -> [Candidate] {
+private func bestRank(_ item: Candidate, needle: String, bytes: [UInt8]) -> Rank? {
+    if needle.isEmpty { return .prefix }
+    var match = item.ascii ? asciiRank(item.key, query: bytes) : rank(item.key, query: needle)
+    for alias in item.aliases {
+        if match == .exact { break }
+        guard let alternative = rank(alias, query: needle) else { continue }
+        if let current = match, current.rawValue <= alternative.rawValue { continue }
+        match = alternative
+    }
+    return match
+}
+
+public func search(_ items: [Candidate], query: String, limit: Int = 50,
+                   lastLaunch: [String: Date] = [:]) -> [Candidate] {
     guard limit > 0 else { return [] }
     let needle = normalized(query.trimmingCharacters(in: .whitespacesAndNewlines))
-    if needle.isEmpty { return Array(items.prefix(limit)) }
+    if needle.isEmpty && lastLaunch.isEmpty { return Array(items.prefix(limit)) }
+    var recent: [(item: Candidate, date: Date)] = []
 
     // Preserve index order within each rank without sorting every match on each keystroke.
     let bytes = Array(needle.utf8)
     var buckets = Array(repeating: [Candidate](), count: Rank.allCases.count)
     for item in items {
         if Task.isCancelled { return [] }
-        var match = item.ascii ? asciiRank(item.key, query: bytes) : rank(item.key, query: needle)
-        for alias in item.aliases {
-            if match == .exact { break }
-            guard let alternative = rank(alias, query: needle) else { continue }
-            if let current = match, current.rawValue <= alternative.rawValue { continue }
-            match = alternative
+        guard let rank = bestRank(item, needle: needle, bytes: bytes) else { continue }
+        if rank != .exact, let id = item.appID, let date = lastLaunch[id] {
+            recent.append((item, date))
+            continue
         }
-        guard let rank = match else { continue }
         if buckets[rank.rawValue].count < limit { buckets[rank.rawValue].append(item) }
         if buckets[Rank.exact.rawValue].count == limit { break }
+    }
+    if !recent.isEmpty {
+        recent.sort { $0.date > $1.date }
+        buckets.insert(recent.prefix(limit).map(\.item), at: Rank.prefix.rawValue)
     }
     return Array(buckets.joined().prefix(limit))
 }
