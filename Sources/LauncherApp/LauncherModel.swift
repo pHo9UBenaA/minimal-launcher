@@ -6,6 +6,7 @@ import LauncherCore
 final class LauncherModel {
     let index = LocalIndex()
     let history = ClipboardHistory()
+    private let appHistory = AppLaunchHistory()
     var browserID = UserDefaults.standard.string(forKey: "browser") ?? "com.google.Chrome" {
         didSet { UserDefaults.standard.set(browserID, forKey: "browser"); refresh() }
     }
@@ -77,9 +78,10 @@ final class LauncherModel {
             results = []
         }
         searching = true
+        let lastLaunch = appHistory.lastLaunch
         let task = Task.detached(priority: .userInitiated) { [scope, query, delay = Self.searchDelay] in
             if debounce { try? await Task.sleep(for: delay) }
-            return Task.isCancelled ? [] : scope.matches(query)
+            return Task.isCancelled ? [] : scope.matches(query, lastLaunch: lastLaunch)
         }
         searchTask = task
         Task {
@@ -105,7 +107,12 @@ final class LauncherModel {
         case .copy(let id):
             if history.copy(id) { dismiss() } else { message = "Could not copy this entry." }
         case .application(let url) where index.applicationsEnabled:
-            launch { try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+            guard let id = current.appID else { return }
+            launch { [appHistory] in
+                try await appHistory.launch(id) {
+                    try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
+                }
+            }
         case .directory(let url) where index.directoriesEnabled:
             launch { try await self.index.openFolder(url, using: self.opener) }
         case .web(let isPrivate) where webEnabled:

@@ -31,7 +31,8 @@ enum LocalScanner {
         let info = Bundle(url: url)?.infoDictionary
         let names = [displayName.hasSuffix(".app") ? String(displayName.dropLast(4)) : displayName,
                      info?["CFBundleName"] as? String, info?["CFBundleDisplayName"] as? String]
-        return Candidate(title, action: .application(url), aliases: names.compactMap { $0 })
+        return Candidate(title, action: .application(url), aliases: names.compactMap { $0 },
+                         appID: info?["CFBundleIdentifier"] as? String)
     }
 
     static func directories(_ roots: [URL]) -> [Candidate] {

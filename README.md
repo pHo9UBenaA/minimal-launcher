@@ -47,12 +47,12 @@ Saved shortcuts take precedence. If Spotlight uses ⌘ Space, change its shortcu
 
 To start at login, turn on **⌘ → Settings → General → Launch at Login**. If macOS requires approval, click **Open Login Items…** and allow Minimal Launcher.
 
-- **Applications:** search by app name or localized display name. Choose **Refresh Index** after installing an app or moving folders.
+- **Applications:** search by app name or localized display name. Exact matches come first, followed by apps opened through Minimal Launcher, most recent first. Other matches keep their usual order. Minimal Launcher stores only the latest successful launch time per app in local preferences, keyed by bundle ID or, if unavailable, app path. Choose **Refresh Index** after installing an app or moving folders.
 - **Directories:** select **Add Search Folder** in Settings. Only selected trees are indexed, using read-only bookmarks. Pick Finder or Zed as the opener. Removing a root drops it from the index; disabling search retains the selection.
 - **Web:** type a query, select the Google action and press Return. Only Chrome is registered. The app does not send queries while typing.
 - **Clipboard:** enable **Record copied text**, then copy text and open **Clipboard History**. Return copies an entry; paste manually with ⌘ V. If access is set to Ask or Deny, monitoring pauses. Use macOS System Settings to change the policy.
 
-History is off by default. The app encrypts copied text with AES-GCM before storing it in a local SQLite database. The Keychain item `clipboard-history-v1` under `io.github.pho9ubenaa.minimal-launcher` holds the encryption key, not the text. The key does not sync via iCloud. Timestamps remain readable. The default lifetime is 24 hours. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
+Clipboard history is off by default. The app encrypts copied text with AES-GCM before storing it in a local SQLite database. The Keychain item `clipboard-history-v1` under `io.github.pho9ubenaa.minimal-launcher` holds the encryption key, not the text. The key does not sync via iCloud. Timestamps remain readable. The default lifetime is 24 hours. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
 
 ### Optional Chrome automation
 
