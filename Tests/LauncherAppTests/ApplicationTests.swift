@@ -21,6 +21,18 @@ import Testing
     #expect(AppLaunchHistory(defaults: defaults).lastLaunch == ["editor": next])
 }
 
+@Test func onlyVisibleAppDirectoriesEnterTheIndex() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let app = root.appending(path: "Tools/Editor.app")
+    try files.createDirectory(at: app, withIntermediateDirectories: true)
+    try files.createDirectory(at: root.appending(path: ".Hidden.app"), withIntermediateDirectories: false)
+    try files.createSymbolicLink(at: root.appending(path: "Link.app"), withDestinationURL: app)
+    try Data().write(to: root.appending(path: "File.app"))
+    #expect(LocalScanner.scan(root, applications: true).map(\.title) == ["Editor"])
+}
+
 @Test func systemApplicationsAreSearchable() {
     let apps = LocalScanner.applications()
     for (query, path) in [("finder", "/System/Library/CoreServices/Finder.app"),
