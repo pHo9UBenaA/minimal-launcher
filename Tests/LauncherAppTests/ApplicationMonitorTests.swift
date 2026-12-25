@@ -49,7 +49,7 @@ import Testing
         } else {
             try files.removeItem(at: app)
         }
-        snapshot = LocalScanner.updating(snapshot, with: .paths(changed))
+        snapshot = LocalScanner.updating(snapshot, with: .paths(changed), in: AppLocations(watched: [root]))
         let expected = LocalScanner.scan(root, applications: true).map(\.title).sorted {
             $0.localizedStandardCompare($1) == .orderedAscending
         }

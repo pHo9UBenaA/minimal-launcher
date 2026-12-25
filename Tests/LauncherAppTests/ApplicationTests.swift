@@ -34,7 +34,7 @@ import Testing
 }
 
 @Test func systemApplicationsAreSearchable() {
-    let apps = LocalScanner.applications()
+    let apps = LocalScanner.applications(in: AppLocations(watched: [], includeSystem: true))
     for (query, path) in [("finder", "/System/Library/CoreServices/Finder.app"),
                           ("system", "/System/Applications/System Settings.app"),
                           ("keychain", "/System/Library/CoreServices/Applications/Keychain Access.app")] {

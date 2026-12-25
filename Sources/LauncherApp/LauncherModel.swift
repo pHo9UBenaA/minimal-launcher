@@ -4,7 +4,7 @@ import LauncherCore
 
 @MainActor @Observable
 final class LauncherModel {
-    let index = LocalIndex()
+    let index: LocalIndex
     let history = ClipboardHistory()
     private let appHistory = AppLaunchHistory()
     var browserID = UserDefaults.standard.string(forKey: "browser") ?? "com.google.Chrome" {
@@ -21,10 +21,14 @@ final class LauncherModel {
         didSet { UserDefaults.standard.set(opener, forKey: "opener") }
     }
 
+    init(index: LocalIndex = LocalIndex()) {
+        self.index = index
+        index.changed = { [weak self] in self?.refresh() }
+    }
+
     func start() {
         history.changed = { [weak self] in self?.refresh() }
         history.configure()
-        index.changed = { [weak self] in self?.refresh() }
         index.reloadApps()
         index.reloadFolders()
     }

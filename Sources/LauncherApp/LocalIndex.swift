@@ -2,22 +2,31 @@ import AppKit
 import Observation
 import LauncherCore
 
-enum LocalScanner {
-    static let writableAppRoots = [URL(filePath: "/Applications")] +
-        FileManager.default.urls(for: .applicationDirectory, in: .userDomainMask)
+struct AppLocations: Sendable {
+    let watched: [URL]
+    var includeSystem = false
 
-    static func applications() -> [Candidate] {
-        let roots = [URL(filePath: "/System/Applications"),
-                     URL(filePath: "/System/Library/CoreServices/Applications")] + writableAppRoots
+    static let standard = AppLocations(
+        watched: [URL(filePath: "/Applications")] + FileManager.default.urls(for: .applicationDirectory, in: .userDomainMask),
+        includeSystem: true
+    )
+}
+
+enum LocalScanner {
+    static func applications(in locations: AppLocations) -> [Candidate] {
+        let system = [URL(filePath: "/System/Applications"), URL(filePath: "/System/Library/CoreServices/Applications")]
+        let roots = locations.includeSystem ? system + locations.watched : locations.watched
         var apps = roots.flatMap { scan($0, applications: true) }
-        // Scanning all of CoreServices would expose internal agents alongside Finder.
-        let finder = URL(filePath: "/System/Library/CoreServices/Finder.app")
-        apps.append(application(finder, displayName: displayName(finder)))
+        if locations.includeSystem {
+            // Scanning all of CoreServices would expose internal agents alongside Finder.
+            let finder = URL(filePath: "/System/Library/CoreServices/Finder.app")
+            apps.append(application(finder, displayName: displayName(finder)))
+        }
         return apps.sorted(by: alphabetical)
     }
 
-    static func updating(_ previous: [Candidate], with changes: AppChanges) -> [Candidate] {
-        guard case .paths(let paths) = changes else { return applications() }
+    static func updating(_ previous: [Candidate], with changes: AppChanges, in locations: AppLocations) -> [Candidate] {
+        guard case .paths(let paths) = changes else { return applications(in: locations) }
         let changedPaths = Set(paths.map(\.path))
         var apps = previous.filter { item in
             guard case .application(let url) = item.action else { return true }
@@ -87,11 +96,20 @@ enum LocalScanner {
 
 @MainActor @Observable
 final class LocalIndex {
-    private let defaults = UserDefaults.standard
-    var applicationsEnabled = UserDefaults.standard.object(forKey: "apps") as? Bool ?? true {
+    private let defaults: UserDefaults
+    private let locations: AppLocations
+
+    init(defaults: UserDefaults = .standard, locations: AppLocations = .standard) {
+        self.defaults = defaults
+        self.locations = locations
+        applicationsEnabled = defaults.object(forKey: "apps") as? Bool ?? true
+        directoriesEnabled = defaults.object(forKey: "directories") as? Bool ?? true
+    }
+
+    var applicationsEnabled: Bool {
         didSet { defaults.set(applicationsEnabled, forKey: "apps"); reloadApps() }
     }
-    var directoriesEnabled = UserDefaults.standard.object(forKey: "directories") as? Bool ?? true {
+    var directoriesEnabled: Bool {
         didSet { defaults.set(directoriesEnabled, forKey: "directories"); reloadFolders() }
     }
     private(set) var applications: [Candidate] = []
@@ -99,8 +117,10 @@ final class LocalIndex {
     private(set) var roots: [URL] = []
     var warning: String?
     var changed: () -> Void = {}
+    var isMonitoringApps: Bool { monitor != nil }
     @ObservationIgnored private var monitor: ApplicationMonitor?
     @ObservationIgnored private var appTask: Task<[Candidate], Never>?
+    @ObservationIgnored private var refreshAfterScan = false
     @ObservationIgnored private var folderTask: Task<[Candidate], Never>?
     private var bookmarks: [Data] = []
 
@@ -160,35 +180,39 @@ final class LocalIndex {
             monitor = nil
             appTask?.cancel()
             appTask = nil
+            refreshAfterScan = false
             applications = []
             changed()
             return
         }
-        if monitor == nil {
-            monitor = ApplicationMonitor(roots: LocalScanner.writableAppRoots) { [weak self] changes in
+        if !isMonitoringApps {
+            monitor = ApplicationMonitor(roots: locations.watched) { [weak self] changes in
                 self?.scanApps(changes)
             }
         }
-        scanApps()
+        // An automatic update may supersede an explicit reload before it finishes.
+        refreshAfterScan = true
+        scanApps(.full)
     }
 
-    private func scanApps(_ changes: AppChanges? = nil) {
+    private func scanApps(_ changes: AppChanges) {
         // A superseded task may contain changes not yet present in the snapshot.
-        let update = appTask == nil ? changes ?? .full : .full
+        let update = appTask == nil ? changes : .full
         appTask?.cancel()
-        let task = Task.detached(priority: .utility) { [applications] in
-            LocalScanner.updating(applications, with: update)
+        let task = Task.detached(priority: .utility) { [applications, locations] in
+            LocalScanner.updating(applications, with: update, in: locations)
         }
         appTask = task
         Task {
             let items = await task.value
             guard appTask == task, applicationsEnabled else { return }
             appTask = nil
-            let firstScan = applications.isEmpty
             applications = items
             // A background update must not move the selection under a pending Return.
-            // Opening the palette or typing the next query reads the new snapshot.
-            if changes == nil || firstScan { changed() }
+            if refreshAfterScan {
+                refreshAfterScan = false
+                changed()
+            }
         }
     }
 
