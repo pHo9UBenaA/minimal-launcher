@@ -44,23 +44,30 @@ import LauncherCore
 @MainActor @Test func typingKeepsRowsUntilTheLatestSearchFinishes() async throws {
     let model = LauncherModel()
     model.results = [Candidate("Previous", action: .clipboard)]
-    var openedSettings = false
-    model.showSettings = { openedSettings = true }
+    var openedAt: ContinuousClock.Instant?
+    model.showSettings = { openedAt = .now }
 
-    for prefix in ["s", "se", "settings"] {
+    for prefix in ["s", "se"] {
         model.query = prefix
         #expect(model.current?.title == "Previous")
         #expect(model.searching)
     }
+    let lastInput = ContinuousClock.now
+    model.query = "settings"
+    #expect(model.searching)
     model.perform()
-    #expect(!openedSettings)
-    try await Task.sleep(for: .milliseconds(30))
-    #expect(model.current?.title == "Previous")
-    for _ in 0..<100 where model.searching {
+    #expect(openedAt == nil)
+
+    // The main actor may not resume the test until after the debounce has elapsed.
+    let deadline = lastInput + .seconds(5)
+    while model.searching && ContinuousClock.now < deadline {
+        #expect(model.current?.title == "Previous")
         try await Task.sleep(for: .milliseconds(10))
     }
+    #expect(!model.searching)
     #expect(model.current?.action == .settings)
-    #expect(openedSettings)
+    let submitted = try #require(openedAt)
+    #expect(submitted - lastInput >= .milliseconds(100))
 }
 
 @MainActor @Test(arguments: [false, true])
