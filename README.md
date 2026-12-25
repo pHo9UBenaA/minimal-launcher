@@ -2,6 +2,10 @@
 
 A minimal, privacy-first macOS launcher for apps, folders, Google searches and local text clipboard history. Requires macOS 26.5 or later. No third-party runtime or network entitlement.
 
+<p align="center">
+  <img src="Resources/launcher.png" width="640" alt="Minimal Launcher showing commands and macOS apps, with Calendar selected">
+</p>
+
 ## Install from GitHub Releases
 
 For Apple silicon Macs running macOS 26.5 or later, download `Minimal-Launcher-arm64.dmg` and its `.sha256` file from [Releases](https://github.com/pHo9UBenaA/minimal-launcher/releases). In the download directory, verify the checksum:
