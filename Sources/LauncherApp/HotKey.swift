@@ -22,11 +22,10 @@ enum Shortcut: String, CaseIterable {
 @MainActor
 final class HotKey {
     private var registration: EventHotKeyRef?
-    private let toggle: () -> Void
+    var toggle: () -> Void = {}
     private var handler: EventHandlerRef?
 
-    init(toggle: @escaping () -> Void) {
-        self.toggle = toggle
+    init() {
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
             guard let context else { return OSStatus(eventNotHandledErr) }
@@ -34,6 +33,11 @@ final class HotKey {
             MainActor.assumeIsolated { key.toggle() }
             return noErr
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &handler)
+    }
+
+    isolated deinit {
+        if let registration { UnregisterEventHotKey(registration) }
+        if let handler { RemoveEventHandler(handler) }
     }
 
     func register(_ shortcut: Shortcut) -> Bool {

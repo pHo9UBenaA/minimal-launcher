@@ -13,6 +13,10 @@ import Testing
     let controller: LauncherController
     var model: LauncherModel { controller.model }
 
+    let notifications = NotificationCenter()
+    let windows = WindowLog()
+    @MainActor final class WindowLog { var titles: [String] = [] }
+
     init() throws {
         _ = NSApplication.shared
         defaults = try #require(UserDefaults(suiteName: suite))
@@ -26,17 +30,20 @@ import Testing
         let log = RequestLog()
         let browser = Browser(id: "com.google.Chrome", label: "Test browser", regular: { _ in log.modes.append("regular") },
                               incognito: { _ in log.modes.append("private") })
-        controller = LauncherController(model: LauncherModel(index: index, history: history, defaults: defaults, availableBrowsers: [browser]))
+        let model = LauncherModel(index: index, history: history, defaults: defaults, availableBrowsers: [browser])
+        controller = LauncherController(model: model, workspaceEvents: notifications, lockEvents: notifications,
+                                        registerShortcut: { $0 != .option },
+                                        present: { [windows] window in windows.titles.append(window.title) })
         self.log = log
-        controller.configurePanel()
-        model.start()
-        controller.preparePanel()
+        controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        controller.toggle()
     }
 
     @MainActor final class RequestLog { var modes: [String] = [] }
     let log: RequestLog
 
     func finish() {
+        controller.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         model.dismiss()
         model.history.enabled = false
         defaults.removePersistentDomain(forName: suite)
@@ -57,6 +64,31 @@ import Testing
         try #require(ready())
         controller.panel.contentView?.layoutSubtreeIfNeeded()
     }
+}
+
+@MainActor @Test func sessionPausesOverlapAndFailedShortcutKeepsTheWorkingBinding() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    model.changeShortcut(.controlOption)
+    model.changeShortcut(.option)
+    #expect(model.shortcutConflict == .option)
+    #expect(model.shortcut == .controlOption)
+    #expect(session.defaults.string(forKey: "shortcut") == Shortcut.controlOption.rawValue)
+    session.notifications.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+    session.notifications.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+    try await session.wait { model.history.policy == "Paused while inactive" }
+    session.notifications.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+    await Task.yield()
+    #expect(model.history.policy == "Paused while inactive")
+    session.notifications.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+    try await session.wait { model.history.policy != "Paused while inactive" }
+    session.notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
+    model.history.recordSkippedCopy(.itemTooLarge)
+    #expect(session.windows.titles.count == 2)
+    model.showSettings()
+    #expect(session.windows.titles.last == "Minimal Launcher Settings")
+    #expect(model.results.isEmpty)
 }
 
 @MainActor @Test func settingsAndActionPanelsRenderWithRecoveryWarningsAndPrivateBrowser() async throws {
