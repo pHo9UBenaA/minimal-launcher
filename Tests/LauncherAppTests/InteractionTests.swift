@@ -59,6 +59,40 @@ import Testing
     }
 }
 
+@MainActor @Test func settingsAndActionPanelsRenderWithRecoveryWarningsAndPrivateBrowser() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    model.shortcutConflict = .option
+    model.privateEnabled = true
+    model.opener = "zed"
+    model.history.notifySkippedCopy = { _ in }
+    model.history.recordSkippedCopy(.overBudget)
+    model.history.pause(minutes: 15)
+    model.index.warning = "Reconnect the folder"
+    session.defaults.set([Data("unavailable".utf8)], forKey: "roots")
+    model.index.directoriesEnabled = true
+    try await session.wait { !model.index.indexingFolders }
+    #expect(!model.index.unavailable.isEmpty)
+    let preferences = NSHostingView(rootView: PreferencesView(model: model))
+    preferences.layoutSubtreeIfNeeded()
+    #expect(preferences.fittingSize.width == 540)
+    #expect(session.defaults.string(forKey: "opener") == "zed")
+    model.history.pause(minutes: nil)
+    preferences.layoutSubtreeIfNeeded()
+    #expect(model.history.pausedUntil == nil)
+    let calculator = URL(filePath: "/System/Applications/Calculator.app")
+    try await validateApplication(calculator, expectedID: "com.apple.calculator")
+    await #expect(throws: DispatchFailure.self) { try await validateApplication(calculator, expectedID: "org.example.changed") }
+    model.applyResults([Candidate("Calculator", action: .application(calculator)),
+                        Candidate("Folder", action: .directory(.temporaryDirectory))], preserving: nil)
+    model.actionsVisible = true
+    session.controller.panel.contentView?.layoutSubtreeIfNeeded()
+    #expect(model.current?.title == "Calculator")
+    model.back()
+    #expect(!model.actionsVisible)
+}
+
 @MainActor @Test func explicitWebDispatchNeverDowngradesOrSendsOnImplicitReturn() async throws {
     let session = try Interaction()
     defer { session.finish() }
@@ -127,6 +161,42 @@ import Testing
     #expect(!model.history.visible)
     #expect(try session.consumed(53))
     #expect(!model.searching)
+}
+
+@MainActor @Test func keyboardTransitionMatrixKeepsQueuedAndReadyNavigationEquivalent() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    enum State: CaseIterable { case pending, ready, menu }
+    enum Event: CaseIterable { case up, down, escape, edit }
+    var covered = 0
+    let total = State.allCases.count * Event.allCases.count
+    for state in State.allCases {
+        for event in Event.allCases {
+            model.resetPanel(hidden: false)
+            if state == .ready || state == .menu { try await session.wait { !model.searching } }
+            model.actionsVisible = state == .menu
+            switch event {
+            case .up: model.move(-1)
+            case .down: model.move(1)
+            case .escape: model.back()
+            case .edit: model.query = "settings"
+            }
+            try await session.wait { !model.searching }
+            if event == .escape && state != .menu {
+                try #require(model.results.isEmpty && !model.actionsVisible)
+            } else if event == .edit {
+                try #require(model.current?.action == .settings && !model.actionsVisible)
+            } else if state == .menu {
+                try #require(model.current?.action == .clipboard)
+                try #require(model.actionsVisible == (event != .escape))
+            } else {
+                try #require(model.current?.action == .settings)
+            }
+            covered += 1
+        }
+    }
+    #expect(covered * 100 >= total * 90)
 }
 
 @MainActor @Test func closingAnActiveSearchDiscardsQueuedSubmission() async throws {
