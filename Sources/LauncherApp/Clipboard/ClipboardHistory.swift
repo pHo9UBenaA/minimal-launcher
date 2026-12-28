@@ -19,7 +19,8 @@ func captureText(from board: NSPasteboard, excluding sources: Set<String> = []) 
 @MainActor @Observable
 final class ClipboardHistory {
     private let defaults: UserDefaults
-    private let store = HistoryStore()
+    private let store: HistoryStore
+    private let board: NSPasteboard
     private var version = 0
     private var entries: [Int64: HistoryItem] = [:]
     private(set) var candidates: [Candidate] = []
@@ -37,8 +38,10 @@ final class ClipboardHistory {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     private var nextExpiry: Date?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, store: HistoryStore = HistoryStore(), board: NSPasteboard = .general) {
         self.defaults = defaults
+        self.store = store
+        self.board = board
         enabled = defaults.bool(forKey: "clipboard")
         retention = ClipboardRetention(rawValue: defaults.string(forKey: "retention") ?? "") ?? .default
         warning = defaults.string(forKey: "skippedCopy")
@@ -118,7 +121,7 @@ final class ClipboardHistory {
             return
         }
         pausedUntil = nil
-        version = NSPasteboard.general.changeCount
+        version = board.changeCount
         updatePolicy()
         monitor = Task {
             while !Task.isCancelled {
@@ -130,7 +133,7 @@ final class ClipboardHistory {
 
     func updatePolicy() {
         guard enabled, suspended.isEmpty, pausedUntil == nil else { return }
-        switch NSPasteboard.general.accessBehavior {
+        switch board.accessBehavior {
         case .default: policy = "Default — macOS may ask on the next copy"
         case .ask: policy = "Ask — monitoring paused until Always Allow"
         case .alwaysDeny: policy = "Denied — monitoring paused"
@@ -139,9 +142,8 @@ final class ClipboardHistory {
         }
     }
 
-    private func checkForCopy() async {
-        let board = NSPasteboard.general
-        guard enabled, board.changeCount != version else { return }
+    func checkForCopy() async {
+        guard enabled, suspended.isEmpty, pausedUntil == nil, board.changeCount != version else { return }
         updatePolicy()
         version = board.changeCount
         guard [.default, .alwaysAllow].contains(board.accessBehavior) else { return }
@@ -180,7 +182,6 @@ final class ClipboardHistory {
     func copy(_ id: Int64) -> Bool {
         guard enabled, visible, let entry = entries[id],
               !retention.isExpired(copiedAt: entry.copiedAt, now: .now) else { return false }
-        let board = NSPasteboard.general
         board.clearContents()
         let success = board.setString(entry.text, forType: .string)
         version = board.changeCount
