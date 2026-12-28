@@ -39,7 +39,16 @@ final class LauncherModel {
         privateEnabled = defaults.bool(forKey: "privateSearch")
         opener = defaults.string(forKey: "opener") ?? "finder"
         shortcut = Shortcut(savedValue: defaults.string(forKey: "shortcut"))
-        history.changed = { [weak self] in self?.refresh() }
+        history.changed = { [weak self] change in
+            guard let self else { return }
+            switch change {
+            case .scopeClosed: self.query = ""
+            case .readFailed:
+                self.results = []
+                self.refresh(newInput: true)
+            case .contents: self.refresh()
+            }
+        }
         index.changed = { [weak self] in
             guard let self, !self.history.visible else { return }
             self.refresh()

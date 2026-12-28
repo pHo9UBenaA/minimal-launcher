@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import LauncherCore
 import SwiftUI
+import os
 import Testing
 @testable import LauncherApp
 
@@ -10,6 +11,7 @@ import Testing
     let defaults: UserDefaults
     let board = NSPasteboard.withUniqueName()
     let store: HistoryStore
+    let keyLocked = OSAllocatedUnfairLock(initialState: false)
     let controller: LauncherController
     var model: LauncherModel { controller.model }
 
@@ -24,7 +26,11 @@ import Testing
         defaults.set(false, forKey: "directories")
         defaults.set(true, forKey: "clipboard")
         let key = SymmetricKey(size: .bits256)
-        store = HistoryStore(file: .temporaryDirectory.appending(path: suite), key: { key })
+        let locked = self.keyLocked
+        store = HistoryStore(file: .temporaryDirectory.appending(path: suite)) {
+            guard !locked.withLock({ $0 }) else { throw HistoryError.keyUnavailable }
+            return key
+        }
         let history = ClipboardHistory(defaults: defaults, store: store, board: board)
         let index = LocalIndex(defaults: defaults, locations: AppLocations(watched: []))
         let log = RequestLog()
@@ -215,6 +221,43 @@ import Testing
     model.searchWeb(privateMode: false)
     try await session.wait { !model.searching }
     #expect(session.log.modes.count == 3)
+}
+
+@MainActor @Test func disablingHistoryCancelsPendingHistoryInputWithoutOfferingItToWebSearch() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    model.query = "clipboard"
+    model.perform()
+    try await session.wait { model.history.visible && !model.searching }
+    var attemptedLaunch = false
+    model.dismiss = { attemptedLaunch = true }
+    model.query = "private history filter"
+    model.move(1)
+    model.perform()
+    model.history.enabled = false
+    try await session.wait { !model.searching }
+    #expect(model.query.isEmpty)
+    #expect(!attemptedLaunch)
+    #expect(session.log.modes.isEmpty)
+}
+
+@MainActor @Test func failedHistoryExpansionNeverCopiesCachedTextAfterLosingKeyAccess() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    for _ in 0...50 { try await session.store.save("sample", at: .now) }
+    model.query = "clipboard"
+    model.perform()
+    try await session.wait { model.history.visible && !model.searching }
+    session.keyLocked.withLock { $0 = true }
+    model.query = "sample"
+    model.perform()
+    try await session.wait { !model.searching }
+    #expect(model.history.visible)
+    #expect(model.history.problem != nil)
+    #expect(model.results.isEmpty)
+    #expect(session.board.string(forType: .string) == nil)
 }
 
 @MainActor @Test func historyOpensWithABoundedPageAndSearchesBeyondItBeforeReturn() async throws {

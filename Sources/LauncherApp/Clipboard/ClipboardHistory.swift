@@ -40,7 +40,8 @@ final class ClipboardHistory {
     private(set) var warning: String?
     private(set) var pausedUntil: Date?
     private var suspended = Set<String>()
-    var changed: () -> Void = {}
+    enum Change { case contents, scopeClosed, readFailed }
+    var changed: (Change) -> Void = { _ in }
     var notifySkippedCopy: (String) -> Void = { _ in }
     @ObservationIgnored private var monitor: Task<Void, Never>?
     @ObservationIgnored private var expiry: Task<Void, Never>?
@@ -75,9 +76,10 @@ final class ClipboardHistory {
     var enabled: Bool {
         didSet {
             defaults.set(enabled, forKey: "clipboard")
+            let closed = !enabled && visible
             if !enabled { close() }
             configure()
-            changed()
+            changed(closed ? .scopeClosed : .contents)
         }
     }
     var retention: ClipboardRetention {
@@ -217,7 +219,7 @@ final class ClipboardHistory {
         if invalidate {
             entries = [:]
             candidates = []
-            changed()
+            changed(.contents)
         }
         loadTask = Task {
             do {
@@ -231,9 +233,13 @@ final class ClipboardHistory {
                 hasMore = snapshot.hasMore
                 loading = false
                 problem = snapshot.unreadable ? "Some entries are unreadable. Check Keychain access." : nil
-                changed()
+                changed(.contents)
             } catch {
-                if !Task.isCancelled { loading = false; reportFailure() }
+                guard !Task.isCancelled else { return }
+                loading = false
+                entries = [:]
+                candidates = []
+                reportFailure(.readFailed)
             }
         }
     }
@@ -272,8 +278,8 @@ final class ClipboardHistory {
         }
     }
 
-    private func reportFailure() {
+    private func reportFailure(_ change: Change = .contents) {
         problem = "History unavailable. Check Keychain and local storage."
-        changed()
+        changed(change)
     }
 }
