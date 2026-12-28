@@ -23,7 +23,10 @@ final class LauncherModel {
 
     init(index: LocalIndex = LocalIndex()) {
         self.index = index
-        index.changed = { [weak self] in self?.refresh() }
+        index.changed = { [weak self] in
+            guard let self, !self.history.visible else { return }
+            self.refresh()
+        }
     }
 
     func start() {
@@ -33,8 +36,16 @@ final class LauncherModel {
         index.reloadFolders()
     }
 
-    var query = "" { didSet { refresh(debounce: !query.isEmpty) } }
-    private static let searchDelay: Duration = .milliseconds(100)
+    var query = "" { didSet { refresh(newInput: true) } }
+    private var hidden = false
+    private var pendingMoves: [Int] = []
+    private var pendingTarget: Action?
+
+    func resetPanel(hidden: Bool) {
+        self.hidden = hidden
+        history.close()
+        query = ""
+    }
     var results: [Candidate] = []
     var selection = 0
     var actionsVisible = false
@@ -44,6 +55,7 @@ final class LauncherModel {
     var message: String?
     var shortcut = Shortcut(savedValue: UserDefaults.standard.string(forKey: "shortcut"))
     var shortcutActive = false
+    var shortcutConflict: Shortcut?
     var showSettings: () -> Void = {}
     var dismiss: () -> Void = {}
     var showLaunchError: () -> Void = {}
@@ -55,8 +67,13 @@ final class LauncherModel {
     }
 
     func move(_ step: Int) {
-        guard !searching, !results.isEmpty else { return }
-        selection = (selection + step + results.count) % results.count
+        if searching {
+            if !submitWhenReady { pendingMoves.append(step) }
+            return
+        }
+        guard !results.isEmpty else { return }
+        if selection < 0 { selection = step > 0 ? 0 : results.count - 1 }
+        else { selection = (selection + step + results.count) % results.count }
     }
 
     private var scope: SearchScope {
@@ -70,33 +87,65 @@ final class LauncherModel {
         return .launcher(commands: commands, applications: index.applications, folders: index.folders, web: web)
     }
 
-    func refresh(debounce: Bool = false) {
+    func refresh(newInput: Bool = false) {
         searchTask?.cancel()
         revision += 1
         let request = revision
-        submitWhenReady = false
-        actionsVisible = false
+        if newInput {
+            pendingMoves = []
+            pendingTarget = nil
+            submitWhenReady = false
+            actionsVisible = false
+        } else if !searching {
+            pendingTarget = current?.action
+        }
         message = history.visible ? history.problem : nil
-        if !debounce {
-            selection = 0
+        if hidden || (newInput && query.isEmpty) {
+            selection = -1
             results = []
+        }
+        if hidden {
+            searchTask = nil
+            searching = false
+            return
         }
         searching = true
         let lastLaunch = appHistory.lastLaunch
-        let task = Task.detached(priority: .userInitiated) { [scope, query, delay = Self.searchDelay] in
-            if debounce { try? await Task.sleep(for: delay) }
+        let task = Task.detached(priority: .userInitiated) { [scope, query] in
             return Task.isCancelled ? [] : scope.matches(query, lastLaunch: lastLaunch)
         }
         searchTask = task
         Task {
             let matches = await task.value
             guard request == revision else { return }
-            selection = 0
-            results = matches
-            searching = false
-            searchTask = nil
-            if submitWhenReady { perform() }
+            applyResults(matches, preserving: pendingTarget)
         }
+    }
+
+    func applyResults(_ matches: [Candidate], preserving target: Action?) {
+        results = matches
+        if let target {
+            selection = matches.firstIndex { $0.action == target } ?? -1
+        } else {
+            // Return alone must never send a local query to a browser.
+            selection = matches.firstIndex { if case .web = $0.action { false } else { true } } ?? -1
+        }
+        searching = false
+        searchTask = nil
+        let submit = submitWhenReady
+        submitWhenReady = false
+        pendingTarget = nil
+        for step in pendingMoves { move(step) }
+        pendingMoves = []
+        if submit { perform() }
+    }
+
+    func searchWeb(privateMode: Bool) {
+        guard !history.visible, webEnabled, let browser,
+              !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !privateMode || (privateEnabled && browser.supportsPrivateSearch) else { return }
+        let input = query
+        launch { try await browser.search(input, privateMode: privateMode) }
     }
 
     func perform() {
@@ -119,10 +168,7 @@ final class LauncherModel {
             }
         case .directory(let url) where index.directoriesEnabled:
             launch { try await self.index.openFolder(url, using: self.opener) }
-        case .web(let isPrivate) where webEnabled:
-            guard let browser, !isPrivate || privateEnabled else { return }
-            let input = query
-            launch { try await browser.search(input, privateMode: isPrivate) }
+        case .web(let isPrivate): searchWeb(privateMode: isPrivate)
         default: break
         }
     }

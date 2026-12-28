@@ -37,11 +37,13 @@ final class HotKey {
     }
 
     func register(_ shortcut: Shortcut) -> Bool {
-        if let registration { UnregisterEventHotKey(registration) }
-        registration = nil
         guard handler != nil else { return false }
         let id = EventHotKeyID(signature: 0x50414C54, id: 1)
-        return RegisterEventHotKey(UInt32(kVK_Space), shortcut.modifiers, id,
-                                   GetApplicationEventTarget(), 0, &registration) == noErr
+        var replacement: EventHotKeyRef?
+        guard RegisterEventHotKey(UInt32(kVK_Space), shortcut.modifiers, id,
+                                  GetApplicationEventTarget(), 0, &replacement) == noErr else { return false }
+        if let registration { UnregisterEventHotKey(registration) }
+        registration = replacement
+        return true
     }
 }

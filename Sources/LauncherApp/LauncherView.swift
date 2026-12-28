@@ -30,7 +30,9 @@ struct LauncherView: View {
                 Image(systemName: "command.square.fill").font(.title3)
                 Text(model.message ?? "Minimal Launcher").lineLimit(1)
                 Spacer()
-                if let current = model.current {
+                if model.searching {
+                    Text("Searching…")
+                } else if let current = model.current {
                     Text(current.action.verb).foregroundStyle(.primary)
                     shortcut("↩")
                     Divider().frame(height: 15)
@@ -51,7 +53,8 @@ struct LauncherView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     Text(model.history.visible ? "Clipboard History" : (model.query.isEmpty ? "Suggestions" : "Results"))
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
-                    ForEach(model.results.enumerated(), id: \.offset) { index, item in
+                        .id("heading")
+                    ForEach(model.results.enumerated(), id: \.element.action) { index, item in
                         Button {
                             guard !model.searching, model.results.indices.contains(index),
                                   model.results[index].action == item.action else { return }
@@ -65,16 +68,18 @@ struct LauncherView: View {
                                 Text(item.action.detail).font(.caption).foregroundStyle(.secondary)
                                     .lineLimit(1).truncationMode(.middle)
                             }
-                            .paletteRow(highlighted: model.selection == index)
+                            .paletteRow(highlighted: !model.searching && model.selection == index)
                         }
-                        .buttonStyle(.plain).id(index)
-                        .accessibilityAddTraits(model.selection == index ? .isSelected : [])
+                        .buttonStyle(.plain).id(item.action)
+                        .disabled(model.searching)
+                        .accessibilityAddTraits(!model.searching && model.selection == index ? .isSelected : [])
                     }
                 }.padding(8)
             }
-            .onChange(of: model.selection) { _, index in proxy.scrollTo(index) }
-            .onChange(of: model.searching) { _, searching in
-                if !searching { proxy.scrollTo(0, anchor: .top) }
+            .onChange(of: model.searching ? nil : model.current?.action) { _, action in
+                guard !model.searching else { return }
+                if model.selection <= 0 { proxy.scrollTo("heading", anchor: .top) }
+                else if let action { proxy.scrollTo(action) }
             }
             .overlay {
                 if model.results.isEmpty && !model.searching {
@@ -96,7 +101,7 @@ struct LauncherView: View {
                         model.actionsVisible = false
                         model.deleteSelection()
                     } label: {
-                        HStack { Text("Delete Entry"); Spacer(); shortcut("⌘", "⌫") }
+                        HStack { Text("Delete Entry"); Spacer(); shortcut("⌘", "⇧", "⌫") }
                     }
                 }
             }
@@ -161,6 +166,7 @@ private struct SearchField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         field.placeholderString = model.history.visible ? "Search Clipboard History…" : "Search for apps and commands…"
+        guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
         if field.stringValue != model.query { field.stringValue = model.query }
     }
 
@@ -174,10 +180,25 @@ private struct SearchField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            guard !textView.hasMarkedText(), selector == #selector(NSResponder.insertNewline(_:)) else { return false }
             model.perform()
             return true
         }
+    }
+}
+
+@MainActor private enum AppIcons {
+    private static let cache: NSCache<NSURL, NSImage> = {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static func icon(for url: URL) -> NSImage {
+        if let icon = cache.object(forKey: url as NSURL) { return icon }
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        cache.setObject(icon, forKey: url as NSURL)
+        return icon
     }
 }
 
@@ -192,7 +213,7 @@ private extension Action {
 
     var detail: String {
         switch self {
-        case .application: "Application"
+        case .application(let url): url.deletingLastPathComponent().path
         case .directory(let url): url.deletingLastPathComponent().path
         case .copy: "Text"
         case .web: "Google"
@@ -202,7 +223,7 @@ private extension Action {
 
     @MainActor @ViewBuilder var icon: some View {
         switch self {
-        case .application(let url): Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
+        case .application(let url): Image(nsImage: AppIcons.icon(for: url)).resizable()
         case .directory: Image(systemName: "folder.fill").foregroundStyle(.blue).font(.title2)
         case .clipboard, .copy: Image(systemName: "clipboard").foregroundStyle(.orange)
         case .settings: Image(systemName: "gearshape.fill").font(.title2)

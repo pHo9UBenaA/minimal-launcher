@@ -16,7 +16,9 @@ struct PreferencesView: View {
                     get: { loginItem.enabled }, set: { loginItem.setEnabled($0) }
                 ))
                 .disabled(loginItem.needsApproval)
-                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+                    guard (notification.object as? NSWindow)?.isKeyWindow == true,
+                          notification.object as? LauncherPanel == nil else { return }
                     loginItem.refresh()
                 }
                 if loginItem.needsApproval {
@@ -31,8 +33,8 @@ struct PreferencesView: View {
                 Picker("Global shortcut", selection: Binding(get: { model.shortcut }, set: { model.changeShortcut($0) })) {
                     ForEach(Shortcut.allCases, id: \.self) { Text($0.rawValue) }
                 }
-                if !model.shortcutActive {
-                    Text("Shortcut unavailable. Try another combination.").foregroundStyle(.orange)
+                if let conflict = model.shortcutConflict {
+                    Text("\(conflict.rawValue) unavailable. Try another combination.").foregroundStyle(.orange)
                 }
             }
             Section("Local search") {
