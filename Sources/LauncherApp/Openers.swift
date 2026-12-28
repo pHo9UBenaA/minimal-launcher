@@ -1,13 +1,19 @@
 import AppKit
 import LauncherCore
 
-let directoryOpeners = [
-    DirectoryOpener(id: "finder", label: "Finder") { url in
-        try await open(url, with: "com.apple.finder")
-    },
-    DirectoryOpener(id: "zed", label: "Zed") { url in
-        try await open(url, with: "dev.zed.Zed")
-    },
+struct DirectoryApplication: Identifiable, Sendable {
+    let id: String
+    let label: String
+    let bundleID: String
+
+    var opener: DirectoryOpener {
+        DirectoryOpener(id: id, label: label) { url in try await open(url, with: bundleID) }
+    }
+}
+
+let directoryApplications = [
+    DirectoryApplication(id: "finder", label: "Finder", bundleID: "com.apple.finder"),
+    DirectoryApplication(id: "zed", label: "Zed", bundleID: "dev.zed.Zed"),
 ]
 
 @MainActor
@@ -49,6 +55,6 @@ extension LocalIndex {
         }), root.startAccessingSecurityScopedResource() else { throw DispatchFailure.unavailable }
         defer { root.stopAccessingSecurityScopedResource() }
         let folder = try validatedDirectory(url, in: root)
-        try await openDirectory(folder, using: id, in: directoryOpeners)
+        try await openDirectory(folder, using: id, in: directoryApplications.map(\.opener))
     }
 }

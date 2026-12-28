@@ -19,7 +19,7 @@ import Testing
     let windows = WindowLog()
     @MainActor final class WindowLog { var titles: [String] = [] }
 
-    init() throws {
+    init(installed: @escaping (String) -> Bool = { _ in true }) throws {
         _ = NSApplication.shared
         defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set(false, forKey: "apps")
@@ -36,7 +36,8 @@ import Testing
         let log = RequestLog()
         let browser = Browser(id: "com.google.Chrome", label: "Test browser", regular: { _ in log.modes.append("regular") },
                               incognito: { _ in log.modes.append("private") })
-        let model = LauncherModel(index: index, history: history, defaults: defaults, availableBrowsers: [browser])
+        let model = LauncherModel(index: index, history: history, defaults: defaults, availableBrowsers: [browser],
+                                  installed: installed)
         controller = LauncherController(model: model, workspaceEvents: notifications, lockEvents: notifications,
                                         registerShortcut: { $0 != .option },
                                         present: { [windows] window in windows.titles.append(window.title) })
@@ -70,6 +71,26 @@ import Testing
         try #require(ready())
         controller.panel.contentView?.layoutSubtreeIfNeeded()
     }
+}
+
+@MainActor @Test func missingTargetsRemainConfiguredButUnavailableUntilRefreshed() async throws {
+    var installed = Set(["com.apple.finder"])
+    let session = try Interaction(installed: { installed.contains($0) })
+    defer { session.finish() }
+    let model = session.model
+    model.opener = "zed"
+    model.query = "external only"
+    try await session.wait { !model.searching }
+    #expect(model.results.isEmpty)
+    #expect(!model.canSearchWeb(privateMode: false))
+    #expect(model.missingOpeners == ["zed"])
+    #expect(model.opener == "zed")
+    installed.formUnion(["com.google.Chrome", "dev.zed.Zed"])
+    model.refreshTargets()
+    try await session.wait { !model.searching }
+    #expect(model.results.map(\.action) == [.web(privateMode: false)])
+    #expect(model.missingOpeners.isEmpty)
+    #expect(model.opener == "zed")
 }
 
 @MainActor @Test func staleApplicationAndUnregisteredOpenerReportNonmodalFailures() async throws {

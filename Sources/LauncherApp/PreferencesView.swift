@@ -53,6 +53,7 @@ struct PreferencesView: View {
                     guard (notification.object as? NSWindow)?.identifier == Self.windowID else { return }
                     loginItem.refresh()
                     history.updatePolicy()
+                    model.refreshTargets()
                 }
                 if loginItem.needsApproval {
                     Text("Allow Minimal Launcher in System Settings to launch at login.")
@@ -78,7 +79,12 @@ struct PreferencesView: View {
                 Toggle("Directories", isOn: $index.directoriesEnabled)
                 if model.index.directoriesEnabled {
                     Picker("Open folders with", selection: $model.opener) {
-                        ForEach(directoryOpeners) { Text($0.label).tag($0.id) }
+                        ForEach(directoryApplications) { target in
+                            Text(target.label).tag(target.id).disabled(model.missingOpeners.contains(target.id))
+                        }
+                    }
+                    if model.missingOpeners.contains(model.opener) {
+                        Text("The selected folder opener is not installed.").foregroundStyle(.orange)
                     }
                     if index.indexingFolders { ProgressView("Indexing folders…") }
                     if !index.unavailable.isEmpty {
@@ -100,15 +106,19 @@ struct PreferencesView: View {
                 if index.applicationsEnabled && !index.isMonitoringApps {
                     Text("Application monitoring unavailable. Refresh manually.").foregroundStyle(.orange)
                 }
-                Button("Refresh Index") { model.index.reloadApps(); model.index.reloadFolders() }
+                Button("Refresh Index") { model.refreshTargets(); index.reloadApps(); index.reloadFolders() }
             }
             Section("Web search") {
                 Toggle("Search Google", isOn: $model.webEnabled)
                 if model.webEnabled {
                     Picker("Browser", selection: $model.browserID) {
-                        ForEach(model.availableBrowsers) { Text($0.label).tag($0.id) }
+                        ForEach(model.availableBrowsers) { target in
+                            Text(target.label).tag(target.id).disabled(model.missingBrowsers.contains(target.id))
+                        }
                     }
-                    if model.browser?.supportsPrivateSearch == true {
+                    if model.browser == nil {
+                        Text("Install the selected browser to enable web search.").foregroundStyle(.orange)
+                    } else if model.browser?.supportsPrivateSearch == true {
                         Toggle("Private window action", isOn: $model.privateEnabled)
                         Text("Requires Automation. macOS grants control of Chrome, not just private windows. Permission is requested on use.")
                             .font(.caption).foregroundStyle(.secondary)

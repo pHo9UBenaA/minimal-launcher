@@ -13,10 +13,16 @@ final class LauncherModel {
     let appHistory: AppLaunchHistory
     private let defaults: UserDefaults
     let availableBrowsers: [Browser]
+    private let installed: (String) -> Bool
+    private(set) var missingBrowsers = Set<String>()
+    private(set) var missingOpeners = Set<String>()
     var browserID: String {
         didSet { defaults.set(browserID, forKey: "browser"); refresh() }
     }
-    var browser: Browser? { availableBrowsers.first { $0.id == browserID } }
+    var browser: Browser? {
+        guard !missingBrowsers.contains(browserID) else { return nil }
+        return availableBrowsers.first { $0.id == browserID }
+    }
     var webEnabled: Bool {
         didSet { defaults.set(webEnabled, forKey: "web"); refresh() }
     }
@@ -28,11 +34,13 @@ final class LauncherModel {
     }
 
     init(index: LocalIndex = LocalIndex(), history: ClipboardHistory = ClipboardHistory(),
-         defaults: UserDefaults = .standard, availableBrowsers: [Browser] = browsers) {
+         defaults: UserDefaults = .standard, availableBrowsers: [Browser] = browsers,
+         installed: @escaping (String) -> Bool = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }) {
         self.index = index
         self.history = history
         self.defaults = defaults
         self.availableBrowsers = availableBrowsers
+        self.installed = installed
         appHistory = AppLaunchHistory(defaults: defaults)
         browserID = defaults.string(forKey: "browser") ?? "com.google.Chrome"
         webEnabled = defaults.object(forKey: "web") as? Bool ?? true
@@ -55,7 +63,16 @@ final class LauncherModel {
         }
     }
 
+    func refreshTargets() {
+        missingOpeners = Set(directoryApplications.filter { !installed($0.bundleID) }.map(\.id))
+        let missing = Set(availableBrowsers.filter { !installed($0.id) }.map(\.id))
+        guard missing != missingBrowsers else { return }
+        missingBrowsers = missing
+        if !history.visible { refresh() }
+    }
+
     func start() {
+        refreshTargets()
         history.configure()
         index.reloadApps()
         index.reloadFolders()
