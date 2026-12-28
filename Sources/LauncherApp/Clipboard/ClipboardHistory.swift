@@ -33,9 +33,14 @@ final class ClipboardHistory {
     var waitingForRows: Bool { removing || (loading && (candidates.isEmpty || (hasMore && needsAll))) }
 
     private(set) var policy = "Not checked"
-    private(set) var problem: String?
+    private var storageProblem: String?
+    var problem: String? {
+        if let storageProblem { return storageProblem }
+        return keyAccessPaused ? "Check Keychain access, then resume recording in Settings." : nil
+    }
     private(set) var warning: String?
     private(set) var pausedUntil: Date?
+    private(set) var keyAccessPaused = false
     private var suspended = Set<String>()
     enum Change { case contents, scopeClosed, readFailed }
     var changed: (Change) -> Void = { _ in }
@@ -52,6 +57,7 @@ final class ClipboardHistory {
         enabled = defaults.bool(forKey: "clipboard")
         retention = ClipboardRetention(rawValue: defaults.string(forKey: "retention") ?? "") ?? .default
         warning = defaults.string(forKey: "skippedCopy")
+        keyAccessPaused = defaults.bool(forKey: "keyAccessPaused")
         masked = defaults.bool(forKey: "maskHistory")
         excludedApps = defaults.string(forKey: "excludedApps") ?? ""
         pausedUntil = (defaults.object(forKey: "pauseUntil") as? Date).flatMap { $0 > .now ? $0 : nil }
@@ -103,7 +109,24 @@ final class ClipboardHistory {
         defaults.removeObject(forKey: "skippedCopy")
     }
 
+    private func pauseForKeyAccess() {
+        keyAccessPaused = true
+        defaults.set(true, forKey: "keyAccessPaused")
+        monitor?.cancel()
+        loadTask?.cancel()
+        loading = false
+        entries = [:]
+        candidates = []
+        storageProblem = nil
+        updatePolicy()
+        changed(.readFailed)
+    }
+
     func pause(minutes: Int?) {
+        if minutes == nil && keyAccessPaused {
+            keyAccessPaused = false
+            defaults.removeObject(forKey: "keyAccessPaused")
+        }
         pausedUntil = minutes.map { Date.now.addingTimeInterval(Double($0) * 60) }
         defaults.set(pausedUntil, forKey: "pauseUntil")
         configure()
@@ -119,6 +142,7 @@ final class ClipboardHistory {
         scheduleExpiry()
         if visible { load(invalidate: true) }
         guard enabled else { policy = "Monitoring off"; return }
+        guard !keyAccessPaused else { updatePolicy(); return }
         guard suspended.isEmpty else { policy = "Paused while inactive"; return }
         if let until = pausedUntil, until > .now {
             policy = "Paused until \(until.formatted(date: .omitted, time: .shortened))"
@@ -140,7 +164,9 @@ final class ClipboardHistory {
     }
 
     func updatePolicy() {
-        guard enabled, suspended.isEmpty, pausedUntil == nil else { return }
+        guard enabled else { return }
+        guard !keyAccessPaused else { policy = "Paused — Keychain access unavailable"; return }
+        guard suspended.isEmpty, pausedUntil == nil else { return }
         switch board.accessBehavior {
         case .default: policy = "Default — macOS may ask on the next copy"
         case .ask: policy = "Ask — monitoring paused until Always Allow"
@@ -151,7 +177,7 @@ final class ClipboardHistory {
     }
 
     func checkForCopy() async {
-        guard enabled, suspended.isEmpty, pausedUntil == nil, board.changeCount != version else { return }
+        guard enabled, !keyAccessPaused, suspended.isEmpty, pausedUntil == nil, board.changeCount != version else { return }
         updatePolicy()
         version = board.changeCount
         guard [.default, .alwaysAllow].contains(board.accessBehavior) else { return }
@@ -169,7 +195,9 @@ final class ClipboardHistory {
         } catch is CancellationError {
             return
         } catch {
-            recordSkippedCopy(error as? HistoryError ?? .storage)
+            let failure = error as? HistoryError ?? .storage
+            if failure == .keyUnavailable { pauseForKeyAccess() }
+            recordSkippedCopy(failure)
         }
     }
 
@@ -218,7 +246,7 @@ final class ClipboardHistory {
             do {
                 if let id { try await store.delete(id: id) } else { try await store.clear() }
                 cleared = id == nil
-                problem = nil
+                storageProblem = nil
             } catch {
                 reportFailure(.readFailed)
             }
@@ -229,7 +257,7 @@ final class ClipboardHistory {
     }
 
     private func load(invalidate: Bool = false) {
-        guard !removing else { return }
+        guard !removing, !keyAccessPaused else { return }
         loadTask?.cancel()
         loading = true
         if invalidate {
@@ -248,10 +276,11 @@ final class ClipboardHistory {
                 candidates = rows.candidates
                 hasMore = snapshot.hasMore
                 loading = false
-                problem = snapshot.unreadable ? "Some entries are unreadable. Check Keychain access." : nil
+                storageProblem = snapshot.unreadable ? "Some entries are unreadable. Check Keychain access." : nil
                 changed(.contents)
             } catch {
                 guard !Task.isCancelled else { return }
+                if error as? HistoryError == .keyUnavailable { pauseForKeyAccess(); return }
                 loading = false
                 entries = [:]
                 candidates = []
@@ -295,7 +324,7 @@ final class ClipboardHistory {
     }
 
     private func reportFailure(_ change: Change = .contents) {
-        problem = "History unavailable. Check Keychain and local storage."
+        storageProblem = "History unavailable. Check Keychain and local storage."
         changed(change)
     }
 }

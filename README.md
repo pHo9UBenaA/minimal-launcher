@@ -64,7 +64,7 @@ Clipboard history is off by default. The app encrypts copied text with AES-GCM b
 
 The initial limits are 1 MiB per copy, 10,000 entries and 100 MiB of UTF-8 text (not the database file size). New entries displace the oldest at capacity. If existing history already exceeds a lowered limit, new saves stop until you raise the limit or free space. An oversized copy or a failed save triggers a banner and a persistent menu bar warning without showing copied text. Dismiss the warning from the menu or Settings.
 
-If the key is missing, the launcher won't create a replacement for a nonempty store. Restore access to the original Keychain item before saving more history. Clearing the database does not require decryption and cannot be undone. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
+If the key is missing, the launcher won't create a replacement for a nonempty store. If the key is unavailable, recording and history reads pause across restarts. Restore access to the original Keychain item, then choose **Resume Recording** in Settings. Copies made while paused are not imported. Allowing a single Keychain request may prompt again on the next read or save, even with the same signing certificate. Clearing the database does not require decryption and cannot be undone. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
 
 ### Optional Chrome automation
 

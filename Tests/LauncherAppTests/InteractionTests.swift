@@ -279,6 +279,13 @@ import Testing
     #expect(model.history.problem != nil)
     #expect(model.results.isEmpty)
     #expect(session.board.string(forType: .string) == nil)
+    session.keyLocked.withLock { $0 = false }
+    model.history.configure()
+    #expect(model.history.keyAccessPaused)
+    #expect(!model.history.loading)
+    model.history.pause(minutes: nil)
+    try await session.wait { !model.searching && !model.results.isEmpty }
+    #expect(session.board.string(forType: .string) == nil)
 }
 
 @MainActor @Test func historyOpensWithABoundedPageAndSearchesBeyondItBeforeReturn() async throws {

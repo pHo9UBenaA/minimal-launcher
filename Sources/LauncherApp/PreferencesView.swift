@@ -11,7 +11,7 @@ private struct HistoryControls: View {
             Button("Dismiss Warning") { history.acknowledgeWarning() }
         }
         if history.enabled {
-            if history.pausedUntil != nil {
+            if history.keyAccessPaused || history.pausedUntil != nil {
                 Button("Resume Recording") { history.pause(minutes: nil) }
             } else {
                 Menu("Pause Recording") {

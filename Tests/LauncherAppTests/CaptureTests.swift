@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import os
 import SwiftUI
 import LauncherCore
 import Testing
@@ -96,6 +97,47 @@ import Testing
     #expect(notices.allSatisfy { !$0.contains("synthetic secret") })
     let entries = try await store.read(retention: .unlimited, now: .now)
     #expect(entries.isEmpty)
+}
+
+@Test @MainActor func deniedKeyAccessStopsAutomaticRequestsUntilExplicitResume() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let url = URL.temporaryDirectory.appending(path: suite)
+    let board = NSPasteboard.withUniqueName()
+    let key = SymmetricKey(size: .bits256)
+    let lookups = OSAllocatedUnfairLock(initialState: 0)
+    let store = HistoryStore(file: url) {
+        let attempt = lookups.withLock { $0 += 1; return $0 }
+        if attempt == 1 { throw HistoryError.keyUnavailable }
+        return key
+    }
+    let history = ClipboardHistory(defaults: defaults, store: store, board: board)
+    defer {
+        history.enabled = false
+        board.releaseGlobally()
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: url)
+    }
+    history.enabled = true
+    for value in ["denied", "while paused"] {
+        board.clearContents()
+        board.setString(value, forType: .string)
+        await history.checkForCopy()
+        history.configure()
+    }
+    #expect(lookups.withLock { $0 } == 1)
+    #expect(history.policy.contains("Keychain"))
+    history.acknowledgeWarning()
+    let restarted = ClipboardHistory(defaults: defaults, store: store, board: board)
+    #expect(restarted.keyAccessPaused)
+    #expect(restarted.problem != nil)
+    history.pause(minutes: nil)
+    await history.checkForCopy()
+    board.clearContents()
+    board.setString("after resume", forType: .string)
+    await history.checkForCopy()
+    let saved = try await store.read(retention: .unlimited, now: .now)
+    #expect(saved.map(\.text) == ["after resume"])
 }
 
 @Test @MainActor func preferencesLayoutDoesNotRequireLiveHistory() throws {
