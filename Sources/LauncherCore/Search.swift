@@ -12,6 +12,7 @@ public struct Candidate: Sendable {
     public let appID: String?
     fileprivate let key: String
     fileprivate let ascii: Bool
+    fileprivate let characterCount: Int?
     fileprivate let aliases: [String]
 
     public init(_ title: String, action: Action, aliases: [String] = [], appID: String? = nil) {
@@ -24,6 +25,8 @@ public struct Candidate: Sendable {
         self.action = action
         key = normalized(title)
         ascii = key.utf8.allSatisfy { $0 < 128 }
+        // Avoid a full grapheme scan when loading long clipboard entries.
+        characterCount = !ascii && key.utf8.count <= 1024 ? key.count : nil
         self.aliases = aliases.isEmpty ? [] : Array(Set(aliases.map(normalized)).subtracting([key]))
     }
 }
@@ -89,9 +92,17 @@ private func rank(_ key: String, query: String) -> Rank? {
     return .subsequence
 }
 
-private func bestRank(_ item: Candidate, needle: String, ascii: ASCIIQuery) -> Rank? {
+private func bestRank(_ item: Candidate, needle: String, length: Int, ascii: ASCIIQuery) -> Rank? {
     if needle.isEmpty { return .prefix }
-    var match = item.ascii ? ascii.match(item.key) : rank(item.key, query: needle)
+    var match: Rank?
+    if item.ascii {
+        match = ascii.match(item.key)
+    } else if let count = item.characterCount, count <= length {
+        // A subsequence of equal length must be an exact match. Aliases can still be longer.
+        match = count == length && item.key == needle ? .exact : nil
+    } else {
+        match = rank(item.key, query: needle)
+    }
     for alias in item.aliases {
         if match == .exact { break }
         guard let alternative = rank(alias, query: needle) else { continue }
@@ -115,11 +126,12 @@ func rankedMatches(_ groups: [[Candidate]], query: String, limit: Int,
 
     // Preserve index order within each rank without sorting every match on each keystroke.
     let ascii = ASCIIQuery(needle)
+    let length = needle.count
     var buckets = Array(repeating: [Candidate](), count: Rank.allCases.count)
     for group in groups {
         for item in group {
             if Task.isCancelled { return [] }
-            guard let rank = bestRank(item, needle: needle, ascii: ascii) else { continue }
+            guard let rank = bestRank(item, needle: needle, length: length, ascii: ascii) else { continue }
             if rank != .exact, let id = item.appID, let date = lastLaunch[id] {
                 recent.append((item, date))
                 continue

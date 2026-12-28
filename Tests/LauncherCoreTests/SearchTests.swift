@@ -53,6 +53,15 @@ import LauncherCore
     #expect(matches(["あい"], "ぁ").isEmpty)
 }
 
+@Test func fullLengthUnicodeQueriesKeepAliasAndGraphemeMatches() {
+    let query = "開発プロジェクト-15000"
+    let titles = ["開発プロジェクト-1500", "開発プロジェクト-15001", query, "開発プロジェクト-1👩‍💻5000"]
+    let items = titles.map { Candidate($0, action: .settings) }
+        + [Candidate("開発", action: .clipboard, aliases: [query])]
+    #expect(search(items, query: query).map(\.title) == [query, "開発", titles[3]])
+    #expect(matches(["가1", "가2"], "가1") == ["가1"])
+}
+
 @Test func unrelatedDirectoriesDoNotMatchTheirParentPath() {
     let item = Candidate("project", action: .directory(URL(filePath: "/work/project")))
     #expect(search([item], query: "work").isEmpty)
