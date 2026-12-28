@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+. Scripts/sdk
+mkdir -p .build
+swiftc -O Sources/LauncherCore/Search.swift Sources/LauncherCore/SearchScope.swift \
+    Benchmarks/SearchBenchmark.swift -o .build/search-benchmark
+.build/search-benchmark

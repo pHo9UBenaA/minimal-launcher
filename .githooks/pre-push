@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+snapshot=$(mktemp -d)
+trap 'rm -rf "$snapshot"' EXIT
+while read -r local_ref commit remote_ref previous; do
+    case "$commit" in *[!0]*) ;; *) continue ;; esac
+    if [ "$remote_ref" = refs/heads/main ]; then
+        echo 'Push a topic branch and open a pull request instead of pushing directly to main.' >&2
+        exit 1
+    fi
+    if [ -d "$snapshot/$commit" ]; then continue; fi
+    printf 'Verifying %s (%s -> %s)\n' "$local_ref" "$previous" "$commit"
+    mkdir "$snapshot/$commit"
+    git archive "$commit" -o "$snapshot/tree.tar"
+    tar -xf "$snapshot/tree.tar" -C "$snapshot/$commit"
+    (cd "$snapshot/$commit" && Scripts/coverage && Scripts/benchmark) </dev/null
+done

@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+. Scripts/sdk
+Scripts/test -c release --enable-code-coverage
+report=$(swift test -c release --show-codecov-path)
+python3 - "$report" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+sources = {p.resolve() for p in Path('Sources').rglob('*.swift')}
+with open(sys.argv[1]) as stream:
+    reports = json.load(stream)['data']
+lines = {Path(item['filename']).resolve(): item['summary']['lines']
+         for report in reports for item in report['files']}
+if not sources or sources - lines.keys():
+    sys.exit('Incomplete coverage report: ' + ', '.join(str(p) for p in sources - lines.keys()))
+covered = sum(lines[p]['covered'] for p in sources)
+total = sum(lines[p]['count'] for p in sources)
+print(f'Production lines covered: {covered}/{total} ({100 * covered / total:.2f}%)')
+if covered * 100 < total * 90:
+    sys.exit('Production line coverage is below 90%.')
+PY
