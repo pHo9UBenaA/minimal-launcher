@@ -17,7 +17,7 @@ public enum SearchScope: Sendable {
                 let apps = search(applications, query: input, lastLaunch: lastLaunch)
                 return Array([commands, apps, folders].joined().prefix(50))
             }
-            var results = rankedMatches([commands, applications, folders].joined(), query: input,
+            var results = rankedMatches([commands, applications, folders], query: input,
                                         limit: 50, lastLaunch: lastLaunch)
             guard web != .off else { return results }
             results.append(Candidate("Search Google for “\(input)”", action: .web(privateMode: false)))

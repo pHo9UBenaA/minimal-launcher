@@ -57,9 +57,11 @@ private func rank(_ key: String, query: String) -> Rank? {
     if key == query { return .exact }
     if key.hasPrefix(query) { return .prefix }
     guard let first = query.first, let start = key.firstIndex(of: first) else { return nil }
-    if key[start...].contains(query) { return .substring }
-    var rest = key[start...]
-    for letter in query {
+    let afterFirst = key.index(after: start)
+    if start != key.startIndex && key[start...].hasPrefix(query) { return .substring }
+    if let next = key[afterFirst...].firstIndex(of: first), key[next...].contains(query) { return .substring }
+    var rest = key[afterFirst...]
+    for letter in query.dropFirst() {
         guard let index = rest.firstIndex(of: letter) else { return nil }
         rest = rest[rest.index(after: index)...]
     }
@@ -80,28 +82,30 @@ private func bestRank(_ item: Candidate, needle: String, bytes: [UInt8]) -> Rank
 
 public func search(_ items: [Candidate], query: String, limit: Int = 50,
                    lastLaunch: [String: Date] = [:]) -> [Candidate] {
-    rankedMatches(items, query: query, limit: limit, lastLaunch: lastLaunch)
+    rankedMatches([items], query: query, limit: limit, lastLaunch: lastLaunch)
 }
 
-func rankedMatches(_ items: some Sequence<Candidate>, query: String, limit: Int,
+func rankedMatches(_ groups: [[Candidate]], query: String, limit: Int,
                    lastLaunch: [String: Date]) -> [Candidate] {
     guard limit > 0 else { return [] }
     let needle = normalized(query.trimmingCharacters(in: .whitespacesAndNewlines))
-    if needle.isEmpty && lastLaunch.isEmpty { return Array(items.prefix(limit)) }
+    if needle.isEmpty && lastLaunch.isEmpty { return Array(groups.joined().prefix(limit)) }
     var recent: [(item: Candidate, date: Date)] = []
 
     // Preserve index order within each rank without sorting every match on each keystroke.
     let bytes = Array(needle.utf8)
     var buckets = Array(repeating: [Candidate](), count: Rank.allCases.count)
-    for item in items {
-        if Task.isCancelled { return [] }
-        guard let rank = bestRank(item, needle: needle, bytes: bytes) else { continue }
-        if rank != .exact, let id = item.appID, let date = lastLaunch[id] {
-            recent.append((item, date))
-            continue
+    for group in groups {
+        for item in group {
+            if Task.isCancelled { return [] }
+            guard let rank = bestRank(item, needle: needle, bytes: bytes) else { continue }
+            if rank != .exact, let id = item.appID, let date = lastLaunch[id] {
+                recent.append((item, date))
+                continue
+            }
+            if buckets[rank.rawValue].count < limit { buckets[rank.rawValue].append(item) }
+            if buckets[Rank.exact.rawValue].count == limit { return buckets[Rank.exact.rawValue] }
         }
-        if buckets[rank.rawValue].count < limit { buckets[rank.rawValue].append(item) }
-        if buckets[Rank.exact.rawValue].count == limit { break }
     }
     if !recent.isEmpty {
         recent.sort { $0.date > $1.date }
