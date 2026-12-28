@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+app=${1:?Specify a signed .app bundle}
+codesign --verify --strict "$app"
+python3 - "$app" "${CHROME_AUTOMATION:-0}" <<'PY'
+import pathlib
+import plistlib
+import subprocess
+import sys
+
+app = pathlib.Path(sys.argv[1])
+private = sys.argv[2] == '1'
+expected = {
+    'com.apple.security.app-sandbox': True,
+    'com.apple.security.files.user-selected.read-only': True,
+    'com.apple.security.files.bookmarks.app-scope': True,
+}
+if private:
+    expected['com.apple.security.automation.apple-events'] = True
+    expected['com.apple.security.temporary-exception.apple-events'] = ['com.google.Chrome']
+
+def display(*args):
+    return subprocess.run(['codesign', '-d', *args, app], capture_output=True, check=True)
+
+actual = plistlib.loads(display('--xml', '--entitlements', '-').stdout)
+if actual != expected or any(type(actual[k]) is not type(v) for k, v in expected.items()):
+    sys.exit('Signed sandbox entitlements do not match the requested variant.')
+info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+if ('NSAppleEventsUsageDescription' in info) != private or (app / 'Contents/Resources/Incognito.scpt').exists() != private:
+    sys.exit('Unexpected Chrome automation resources or usage description.')
+signature = display('--verbose=4').stderr.decode().splitlines()
+if 'Identifier=io.github.pho9ubenaa.minimal-launcher' not in signature:
+    sys.exit('Unexpected bundle identity.')
+if not any(line.startswith('CodeDirectory ') and 'runtime' in line for line in signature):
+    sys.exit('Hardened runtime is missing.')
+PY

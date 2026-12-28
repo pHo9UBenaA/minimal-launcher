@@ -24,14 +24,16 @@ Quit the old app before opening Minimal Launcher so the global shortcut is avail
 
 ## Build and open
 
-Use Swift 6 with the macOS 26.5 SDK or newer. From the repository root:
+Use Swift 6.2 or later with the macOS 26.5 SDK or newer. On standalone Command Line Tools without the SwiftUI State macro, the scripts prefer the installed 26.5 SDK unless you set `SDKROOT`. From the repository root, choose a code signing identity and reuse it across updates:
 
 ```sh
+security find-identity -v -p codesigning
+export SIGN_IDENTITY='Your code signing identity'
 Scripts/package
 open '.build/Minimal Launcher.app'
 ```
 
-This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. For a consistent signing identity across builds, set `SIGN_IDENTITY` to your local code signing identity. Quit the running app before rebuilding. An ad-hoc rebuild may require renewed access to Keychain or macOS permissions. Use the app bundle, not `swift run`, to test permissions.
+The build verifies App Sandbox, Hardened Runtime and the exact permissions of the selected variant. If no identity is available, use `SIGN_IDENTITY=- Scripts/package` for an explicit ad-hoc build. GitHub Releases use this option. Switching identities or updating an ad-hoc build may require renewed access to the container or Keychain. Quit the previous copy but keep it available until you verify access to existing history. Use the app bundle, not `swift run`, to test permissions.
 
 ## Use
 
@@ -73,7 +75,7 @@ Enable **Private window action** in Settings. Test with a non-sensitive query fi
 
 Pull requests run release tests and build a verified DMG on a macOS runner. Download the `macOS-arm64` artifact from the workflow run for seven days. Only successful pushes to `main` publish GitHub Releases. Tags use `v<CFBundleShortVersionString>-build.<run number>`; change the marketing version in `Resources/Info.plist`. Release visibility follows repository visibility.
 
-Build the installer locally with `Scripts/dmg`. The disk image and checksum are in `.build/dist/`. Before committing workflow changes, run `Scripts/lint-actions.sh` with `ghalint`, `zizmor`, `actionlint`, `shellcheck` and an authenticated `gh` CLI or GitHub token.
+Build the installer locally with `Scripts/dmg` using the same `SIGN_IDENTITY` setting. The disk image and checksum are in `.build/dist/`. Before committing workflow changes, run `Scripts/lint-actions.sh` with `ghalint`, `zizmor`, `actionlint`, `shellcheck` and an authenticated `gh` CLI or GitHub token.
 
 ## Development
 

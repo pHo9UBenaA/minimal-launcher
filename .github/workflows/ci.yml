@@ -35,7 +35,7 @@ jobs:
       - name: Build and verify disk image
         id: package
         run: |
-          BUILD_NUMBER="$GITHUB_RUN_NUMBER" Scripts/dmg
+          SIGN_IDENTITY=- BUILD_NUMBER="$GITHUB_RUN_NUMBER" Scripts/dmg
           version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"

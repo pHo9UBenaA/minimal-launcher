@@ -23,7 +23,7 @@ hdiutil create -quiet -volname 'Minimal Launcher' -srcfolder "$work/source" \
 hdiutil verify -quiet "$work/$image"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mount" -quiet "$work/$image"
 mounted=true
-codesign --verify --strict "$work/mount/$app"
+Scripts/verify-app "$work/mount/$app"
 lipo "$work/mount/$app/Contents/MacOS/LauncherApp" -verify_arch "$arch"
 test "$(readlink "$work/mount/Applications")" = /Applications
 hdiutil detach "$work/mount" -quiet

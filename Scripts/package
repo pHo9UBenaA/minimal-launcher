@@ -2,16 +2,18 @@
 set -eu
 cd "$(dirname "$0")/.."
 . Scripts/sdk
-app='.build/Minimal Launcher.app'
+: "${SIGN_IDENTITY:?Set SIGN_IDENTITY to a code signing identity, or - for a disposable ad-hoc build.}"
 swift build -c release --product LauncherApp
-rm -rf "$app"
+stage=$(mktemp -d "$PWD/.build/package.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+app="$stage/Minimal Launcher.app"
 mkdir -p "$app/Contents/MacOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 if [ -n "${BUILD_NUMBER:-}" ]; then
     plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$app/Contents/Info.plist"
 fi
 cp "$(swift build -c release --show-bin-path)/LauncherApp" "$app/Contents/MacOS/LauncherApp"
-permissions=.build/Launcher.entitlements
+permissions="$stage/Launcher.entitlements"
 cp Resources/Launcher.entitlements "$permissions"
 script="$app/Contents/Resources/Incognito.scpt"
 if [ "${CHROME_AUTOMATION:-0}" = 1 ]; then
@@ -22,7 +24,10 @@ if [ "${CHROME_AUTOMATION:-0}" = 1 ]; then
         -c 'Add :com.apple.security.temporary-exception.apple-events array' \
         -c 'Add :com.apple.security.temporary-exception.apple-events:0 string com.google.Chrome' "$permissions"
 fi
-codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" \
+codesign --force --options runtime --sign "$SIGN_IDENTITY" \
     --entitlements "$permissions" "$app"
-codesign --verify --strict "$app"
-printf 'Built %s\n' "$app"
+Scripts/verify-app "$app"
+output='.build/Minimal Launcher.app'
+rm -rf "$output"
+mv "$app" "$output"
+printf 'Built %s\n' "$output"
