@@ -304,6 +304,8 @@ import Testing
     #expect(try session.consumed(51, modifiers: [.command, .shift], repeating: true))
     #expect(model.results.count == 2)
     #expect(try session.consumed(51, modifiers: [.command, .shift]))
+    model.perform()
+    #expect(session.board.string(forType: .string) == nil)
     try await session.wait { !model.searching && model.results.count == 1 }
     #expect(model.current == nil)
     #expect(try session.consumed(125))

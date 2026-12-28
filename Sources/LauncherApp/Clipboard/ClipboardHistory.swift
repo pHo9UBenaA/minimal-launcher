@@ -28,13 +28,9 @@ final class ClipboardHistory {
     private(set) var loading = false
     private var hasMore = false
     private var needsAll = false
-    var waitingForRows: Bool { loading && (candidates.isEmpty || (hasMore && needsAll)) }
+    private var removing = false
+    var waitingForRows: Bool { removing || (loading && (candidates.isEmpty || (hasMore && needsAll))) }
 
-    func requestAll() {
-        guard visible, !needsAll else { return }
-        needsAll = true
-        if hasMore || loading { load() }
-    }
     private(set) var policy = "Not checked"
     private(set) var problem: String?
     private(set) var warning: String?
@@ -175,6 +171,12 @@ final class ClipboardHistory {
         }
     }
 
+    func requestAll() {
+        guard visible, !needsAll else { return }
+        needsAll = true
+        if hasMore || loading { load() }
+    }
+
     func show() {
         guard enabled else { return }
         visible = true
@@ -193,27 +195,37 @@ final class ClipboardHistory {
     }
 
     func copy(_ id: Int64) -> Bool {
-        guard enabled, visible, let entry = entries[id],
+        guard enabled, visible, !removing, let entry = entries[id],
               !retention.isExpired(copiedAt: entry.copiedAt, now: .now) else { return false }
+        let item = NSPasteboardItem()
+        guard item.setString(entry.text, forType: .string) else { return false }
         board.clearContents()
-        let success = board.setString(entry.text, forType: .string)
+        let success = board.writeObjects([item])
         version = board.changeCount
         return success
     }
 
     func remove(_ id: Int64? = nil) {
+        guard !removing else { return }
+        removing = true
+        loadTask?.cancel()
         if id == nil { monitor?.cancel() }
+        if visible { changed(.contents) }
         Task {
-            defer { if id == nil { configure() } }
             do {
                 if let id { try await store.delete(id: id) } else { try await store.clear() }
                 problem = nil
-                if visible, id != nil { load() }
-            } catch { reportFailure() }
+            } catch {
+                reportFailure(.readFailed)
+            }
+            removing = false
+            if id == nil { configure() }
+            else if visible { load() }
         }
     }
 
     private func load(invalidate: Bool = false) {
+        guard !removing else { return }
         loadTask?.cancel()
         loading = true
         if invalidate {
