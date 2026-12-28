@@ -66,6 +66,28 @@ import Testing
     }
 }
 
+@MainActor @Test func staleApplicationAndUnregisteredOpenerReportNonmodalFailures() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    model.index.applicationsEnabled = true
+    try await session.wait { !model.index.indexingApps && !model.searching }
+    let stale = Candidate("Removed", action: .application(.temporaryDirectory.appending(path: "Removed.app")))
+    model.applyResults([stale], preserving: nil)
+    model.perform()
+    try await session.wait { session.windows.titles.count == 2 }
+    #expect(model.appHistory.lastLaunch.isEmpty)
+    model.index.directoriesEnabled = true
+    model.opener = "missing"
+    try await session.wait { !model.index.indexingFolders }
+    session.controller.preparePanel()
+    try await session.wait { !model.searching }
+    model.applyResults([Candidate("Unregistered", action: .directory(.temporaryDirectory))], preserving: nil)
+    model.performMenu(.primary)
+    try await session.wait { session.windows.titles.count == 3 }
+    #expect(session.log.modes.isEmpty)
+}
+
 @MainActor @Test func sessionPausesOverlapAndFailedShortcutKeepsTheWorkingBinding() async throws {
     let session = try Interaction()
     defer { session.finish() }

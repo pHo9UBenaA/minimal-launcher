@@ -47,6 +47,9 @@ import Testing
     try await store.save("original", at: .now)
     let wrong = HistoryStore(file: url, key: { SymmetricKey(size: .bits256) })
     await #expect(throws: HistoryError.keyUnavailable) { try await wrong.save("new", at: .now) }
+    let damaged = try await wrong.snapshot(retention: .unlimited, now: .now)
+    #expect(damaged.unreadable)
+    #expect(damaged.items.isEmpty)
     let missing = HistoryStore(file: url, key: { throw HistoryError.keyUnavailable })
     await #expect(throws: HistoryError.keyUnavailable) { try await missing.save("new", at: .now) }
     let items = try await store.read(retention: .unlimited, now: .now)

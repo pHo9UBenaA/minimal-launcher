@@ -63,6 +63,35 @@ import Testing
     #expect(!history.visible)
 }
 
+@Test @MainActor func captureLimitsSignalEverySkippedCopyEvenWithAnExistingWarning() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let url = URL.temporaryDirectory.appending(path: suite)
+    let board = NSPasteboard.withUniqueName()
+    let store = HistoryStore(file: url, key: { throw HistoryError.keyUnavailable })
+    let history = ClipboardHistory(defaults: defaults, store: store, board: board)
+    defer {
+        history.enabled = false
+        defaults.removePersistentDomain(forName: suite)
+        board.releaseGlobally()
+        try? FileManager.default.removeItem(at: url)
+    }
+    history.enabled = true
+    var notices: [String] = []
+    history.notifySkippedCopy = { notices.append($0) }
+    for text in [String(repeating: "x", count: 1_048_577), "synthetic secret"] {
+        board.clearContents()
+        board.setString(text, forType: .string)
+        await history.checkForCopy()
+    }
+    #expect(notices.count == 2)
+    #expect(notices.first?.contains("size limit") == true)
+    #expect(notices.last?.contains("Keychain") == true)
+    #expect(notices.allSatisfy { !$0.contains("synthetic secret") })
+    let entries = try await store.read(retention: .unlimited, now: .now)
+    #expect(entries.isEmpty)
+}
+
 @Test @MainActor func preferencesLayoutDoesNotRequireLiveHistory() throws {
     _ = NSApplication.shared
     let model = LauncherModel()
