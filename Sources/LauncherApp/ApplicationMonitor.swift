@@ -7,7 +7,7 @@ enum AppChanges: Equatable, Sendable {
 
     mutating func record(_ path: String, flags: FSEventStreamEventFlags, roots: [URL]) {
         guard case .paths(var paths) = self else { return }
-        if flags & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0 {
+        if flags & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged) != 0 {
             self = .full
             return
         }
@@ -33,14 +33,20 @@ final class ApplicationMonitor {
     private let roots: [URL]
     private let changed: @MainActor (AppChanges) -> Void
 
-    init?(roots: [URL], changed: @escaping @MainActor (AppChanges) -> Void) {
+    private var accessed: [URL] = []
+
+    init?(roots: [URL], scoped: Bool = false, changed: @escaping @MainActor (AppChanges) -> Void) {
         self.roots = roots
         self.changed = changed
+        if scoped {
+            accessed = roots.filter { $0.startAccessingSecurityScopedResource() }
+            guard accessed.count == roots.count else { return nil }
+        }
         // The stream and its unretained callback context are confined to the main queue.
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                                           retain: nil, release: nil, copyDescription: nil)
         let paths = roots.map(\.path) as CFArray
-        let options = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes)
+        let options = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot)
         guard let stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
             guard let info else { return }
             let monitor = Unmanaged<ApplicationMonitor>.fromOpaque(info).takeUnretainedValue()
@@ -62,23 +68,27 @@ final class ApplicationMonitor {
             changes.record(path, flags: flags, roots: roots)
             if case .full = changes { break }
         }
-        guard changes != .paths([]) else { return }
-        pending?.cancel()
+        guard changes != .paths([]), pending == nil else { return }
         pending = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard let self else { return }
-            changed(changes)
+            pending = nil
+            let batch = changes
             changes = .paths([])
+            changed(batch)
         }
     }
 
     func stop() {
         pending?.cancel()
-        guard let stream else { return }
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
-        self.stream = nil
+        if let stream {
+            FSEventStreamStop(stream)
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            self.stream = nil
+        }
+        for root in accessed { root.stopAccessingSecurityScopedResource() }
+        accessed = []
     }
 
     isolated deinit { stop() }

@@ -80,17 +80,25 @@ struct PreferencesView: View {
                     Picker("Open folders with", selection: $model.opener) {
                         ForEach(directoryOpeners) { Text($0.label).tag($0.id) }
                     }
+                    if index.indexingFolders { ProgressView("Indexing folders…") }
+                    if !index.unavailable.isEmpty {
+                        Button("Forget Unavailable Folders", role: .destructive) { index.forgetUnavailableFolders() }
+                            .disabled(index.indexingFolders)
+                    }
                     ForEach(model.index.roots, id: \.self) { root in
                         HStack {
                             Text(root.path).truncationMode(.middle).lineLimit(1)
                             Spacer()
-                            Button("Remove") { model.index.remove(root) }
+                            Button("Remove") { model.index.remove(root) }.disabled(index.indexingFolders)
                         }
                     }
-                    Button("Add Search Folder…") { model.index.addFolder() }
+                    Button("Add Search Folder…") { model.index.addFolder() }.disabled(index.indexingFolders)
                     Text("Read-only access to selected folders. Hidden folders, links and packages are excluded.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let warning = model.index.warning { Text(warning).foregroundStyle(.orange) }
+                }
+                if index.applicationsEnabled && !index.isMonitoringApps {
+                    Text("Application monitoring unavailable. Refresh manually.").foregroundStyle(.orange)
                 }
                 Button("Refresh Index") { model.index.reloadApps(); model.index.reloadFolders() }
             }

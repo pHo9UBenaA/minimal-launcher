@@ -113,8 +113,13 @@ func filesystemChangesReachTheNextSearchWithoutMovingSelection(subfolder: String
         #expect(index.warning == nil)
         #expect(defaults.array(forKey: "roots") as? [Data] == invalid)
         index.directoriesEnabled = true
-        #expect(index.warning != nil)
+        try await waitUntil("unavailable bookmark") { index.warning != nil }
         #expect(index.roots.isEmpty)
+        #expect(defaults.array(forKey: "roots") as? [Data] == invalid)
+        index.reloadFolders()
+        try await waitUntil("retry finished") { !index.indexingFolders }
+        #expect(defaults.array(forKey: "roots") as? [Data] == invalid)
+        index.forgetUnavailableFolders()
         #expect(defaults.array(forKey: "roots") as? [Data] == [])
     }
 }

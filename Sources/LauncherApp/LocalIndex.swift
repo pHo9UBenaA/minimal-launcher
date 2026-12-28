@@ -60,23 +60,39 @@ enum LocalScanner {
                          appID: info?["CFBundleIdentifier"] as? String)
     }
 
-    static func directories(_ roots: [URL]) -> [Candidate] {
-        var seen = Set<Action>()
-        return roots.flatMap { root -> [Candidate] in
-            guard !Task.isCancelled, root.startAccessingSecurityScopedResource() else { return [] }
+    struct FolderScan: Sendable {
+        var items: [Candidate] = []
+        var partial = false
+    }
+
+    static func directories(_ roots: [URL]) -> FolderScan {
+        var scanResult = FolderScan()
+        var seen = Set<String>()
+        for root in roots.sorted(by: { $0.pathComponents.count < $1.pathComponents.count }) {
+            if Task.isCancelled { return FolderScan() }
+            if seen.contains(root.path) { continue }
+            guard root.startAccessingSecurityScopedResource() else { scanResult.partial = true; continue }
             defer { root.stopAccessingSecurityScopedResource() }
-            return [Candidate(root.lastPathComponent, action: .directory(root))] + scan(root, applications: false)
-        }.filter { seen.insert($0.action).inserted }.sorted(by: alphabetical)
+            let children = scan(root, applications: false) { scanResult.partial = true }
+            scanResult.items.append(Candidate(root.lastPathComponent, action: .directory(root)))
+            seen.insert(root.path)
+            for child in children {
+                if case .directory(let url) = child.action, seen.insert(url.path).inserted { scanResult.items.append(child) }
+            }
+        }
+        if !Task.isCancelled { scanResult.items.sort(by: alphabetical) }
+        return scanResult
     }
 
     private static func alphabetical(_ lhs: Candidate, _ rhs: Candidate) -> Bool {
         lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
     }
 
-    static func scan(_ root: URL, applications: Bool) -> [Candidate] {
+    static func scan(_ root: URL, applications: Bool, incomplete: @escaping () -> Void = {}) -> [Candidate] {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys),
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            errorHandler: { _, _ in incomplete(); return true }) else { incomplete(); return [] }
         var items: [Candidate] = []
         for case let url as URL in files {
             if Task.isCancelled { return [] }
@@ -121,25 +137,44 @@ final class LocalIndex {
     @ObservationIgnored private var monitor: ApplicationMonitor?
     @ObservationIgnored private var appTask: Task<[Candidate], Never>?
     @ObservationIgnored private var refreshAfterScan = false
-    @ObservationIgnored private var folderTask: Task<[Candidate], Never>?
+    private(set) var indexingFolders = false
+    private(set) var indexingApps = false
+    private(set) var unavailable: [Data] = []
+    private(set) var folderMonitor: ApplicationMonitor?
+    @ObservationIgnored private var folderTask: Task<Void, Never>?
+    @ObservationIgnored private var scanAgain = false
     private var bookmarks: [Data] = []
 
-    private var restored = false
+    private struct Restored: Sendable {
+        var roots: [URL] = []
+        var bookmarks: [Data] = []
+        var unavailable: [Data] = []
+    }
 
-    private func restoreFolders() {
-        restored = true
-        for data in defaults.array(forKey: "roots") as? [Data] ?? [] {
+    @concurrent private static func restoreFolders(_ saved: [Data]) async -> Restored {
+        var restored = Restored()
+        for data in saved {
+            if Task.isCancelled { break }
             do {
                 var stale = false
                 let url = try URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
                                   bookmarkDataIsStale: &stale)
                 guard url.startAccessingSecurityScopedResource() else { throw DispatchFailure.unavailable }
                 defer { url.stopAccessingSecurityScopedResource() }
-                bookmarks.append(stale ? try bookmark(url) : data)
-                roots.append(url)
-            } catch { warning = "Folder access expired. Select the missing folder again." }
+                let renewed = stale ? try bookmark(url) : data
+                if !restored.roots.contains(url) {
+                    restored.bookmarks.append(renewed)
+                    restored.roots.append(url)
+                }
+            } catch { restored.unavailable.append(data) }
         }
+        return restored
+    }
+
+    func forgetUnavailableFolders() {
+        guard !indexingFolders else { return }
         defaults.set(bookmarks, forKey: "roots")
+        reloadFolders()
     }
 
     func addFolder() {
@@ -148,29 +183,26 @@ final class LocalIndex {
         picker.canChooseFiles = false
         guard picker.runModal() == .OK, let url = picker.url else { return }
         defer { url.stopAccessingSecurityScopedResource() }
-        guard !roots.contains(url) else { return }
+        guard !indexingFolders, !roots.contains(url) else { return }
         do {
-            let data = try bookmark(url)
-            var stale = false
-            let scoped = try URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
-                                 bookmarkDataIsStale: &stale)
-            bookmarks.append(data)
-            roots.append(scoped)
-            defaults.set(bookmarks, forKey: "roots")
+            let data = try Self.bookmark(url)
+            defaults.set(bookmarks + unavailable + [data], forKey: "roots")
             warning = nil
             reloadFolders()
         } catch { warning = "Cannot save access to this folder." }
     }
 
     func remove(_ root: URL) {
-        guard let index = roots.firstIndex(of: root) else { return }
+        guard !indexingFolders, let index = roots.firstIndex(of: root) else { return }
         roots.remove(at: index)
         bookmarks.remove(at: index)
-        defaults.set(bookmarks, forKey: "roots")
+        defaults.set(bookmarks + unavailable, forKey: "roots")
+        folders = []
+        changed()
         reloadFolders()
     }
 
-    private func bookmark(_ url: URL) throws -> Data {
+    nonisolated private static func bookmark(_ url: URL) throws -> Data {
         try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess])
     }
 
@@ -181,6 +213,7 @@ final class LocalIndex {
             appTask?.cancel()
             appTask = nil
             refreshAfterScan = false
+            indexingApps = false
             applications = []
             changed()
             return
@@ -196,6 +229,7 @@ final class LocalIndex {
     }
 
     private func scanApps(_ changes: AppChanges) {
+        indexingApps = true
         // A superseded task may contain changes not yet present in the snapshot.
         let update = appTask == nil ? changes : .full
         appTask?.cancel()
@@ -207,6 +241,7 @@ final class LocalIndex {
             let items = await task.value
             guard appTask == task, applicationsEnabled else { return }
             appTask = nil
+            indexingApps = false
             applications = items
             // A background update must not move the selection under a pending Return.
             if refreshAfterScan {
@@ -218,19 +253,53 @@ final class LocalIndex {
 
     func reloadFolders() {
         folderTask?.cancel()
-        folderTask = nil
-        folders = []
-        changed()
-        guard directoriesEnabled else { return }
-        if !restored { restoreFolders() }
-        let task = Task.detached(priority: .utility) { [roots] in LocalScanner.directories(roots) }
-        folderTask = task
-        Task {
-            let items = await task.value
-            guard folderTask == task, directoriesEnabled else { return }
-            folderTask = nil
-            folders = items
+        folderMonitor?.stop()
+        folderMonitor = nil
+        scanAgain = false
+        indexingFolders = directoriesEnabled
+        guard directoriesEnabled else {
+            folders = []
             changed()
+            return
         }
+        let saved = defaults.array(forKey: "roots") as? [Data] ?? []
+        folderTask = Task { [self] in
+            let restored = await Self.restoreFolders(saved)
+            guard !Task.isCancelled else { return }
+            roots = restored.roots
+            bookmarks = restored.bookmarks
+            unavailable = restored.unavailable
+            defaults.set(bookmarks + unavailable, forKey: "roots")
+            if !roots.isEmpty {
+                folderMonitor = ApplicationMonitor(roots: roots, scoped: true) { [weak self] _ in
+                    self?.foldersChanged()
+                }
+            }
+            await scanFolders()
+        }
+    }
+
+    private func foldersChanged() {
+        guard directoriesEnabled else { return }
+        if indexingFolders { scanAgain = true; return }
+        indexingFolders = true
+        folderTask = Task { await scanFolders() }
+    }
+
+    private func scanFolders() async {
+        repeat {
+            scanAgain = false
+            let scan = Task.detached(priority: .utility) { [roots] in LocalScanner.directories(roots) }
+            let result = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+            guard !Task.isCancelled else { return }
+            folders = result.items
+            if !unavailable.isEmpty { warning = "Some folders are unavailable. Reconnect them and refresh the index." }
+            else if result.partial { warning = "Some folders could not be read." }
+            else if !roots.isEmpty && folderMonitor == nil { warning = "Folder monitoring unavailable. Refresh manually." }
+            else { warning = nil }
+            changed()
+        } while scanAgain
+        indexingFolders = false
+        folderTask = nil
     }
 }

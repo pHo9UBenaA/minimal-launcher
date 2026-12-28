@@ -2,6 +2,18 @@ import Foundation
 import Testing
 @testable import LauncherApp
 
+@Test func refreshedFolderValidationRejectsReplacedDirectories() throws {
+    let manager = FileManager.default
+    let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
+    let child = root.appending(path: "folder")
+    try manager.createDirectory(at: child, withIntermediateDirectories: true)
+    defer { try? manager.removeItem(at: root) }
+    #expect(try validatedDirectory(child, in: root).path == child.path)
+    try manager.removeItem(at: child)
+    try manager.createSymbolicLink(at: child, withDestinationURL: root.deletingLastPathComponent())
+    #expect(throws: (any Error).self) { try validatedDirectory(child, in: root) }
+}
+
 @Test func directoryScanSkipsHiddenItemsPackagesFilesAndSymlinks() throws {
     let manager = FileManager.default
     let root = manager.temporaryDirectory.appending(path: UUID().uuidString)

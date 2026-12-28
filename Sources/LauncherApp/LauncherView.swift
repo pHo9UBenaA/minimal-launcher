@@ -83,7 +83,9 @@ struct LauncherView: View {
                 else if let action { proxy.scrollTo(action) }
             }
             .overlay {
-                if model.results.isEmpty && !model.searching {
+                if !model.history.visible && model.results.isEmpty && (model.index.indexingApps || model.index.indexingFolders) {
+                    ProgressView("Indexing…")
+                } else if model.results.isEmpty && !model.searching {
                     ContentUnavailableView(model.history.visible && model.history.problem != nil ? "History Unavailable" : "No Results", systemImage: "magnifyingglass")
                 }
             }
