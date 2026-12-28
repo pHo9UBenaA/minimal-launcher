@@ -55,6 +55,7 @@ final class LauncherModel {
     var query = "" {
         didSet {
             if !hidden { interactions.emitEvent("Query changed") }
+            if !query.isEmpty { history.requestAll() }
             refresh(newInput: true)
         }
     }
@@ -111,6 +112,14 @@ final class LauncherModel {
             return
         }
         guard !results.isEmpty else { return }
+        if history.visible && !results.indices.contains(selection + step) {
+            history.requestAll()
+            if history.waitingForRows {
+                refresh()
+                pendingMoves.append(step)
+                return
+            }
+        }
         if selection < 0 { selection = step > 0 ? 0 : results.count - 1 }
         else { selection = (selection + step + results.count) % results.count }
     }
@@ -149,8 +158,8 @@ final class LauncherModel {
             return
         }
         searching = true
-        if history.visible && history.loading && history.candidates.isEmpty {
-            results = []
+        if history.visible && history.waitingForRows {
+            if history.candidates.isEmpty { results = [] }
             searchTask = nil
             return
         }
@@ -180,8 +189,9 @@ final class LauncherModel {
         let submit = submitWhenReady
         submitWhenReady = false
         pendingTarget = nil
-        for step in pendingMoves { move(step) }
+        let moves = pendingMoves
         pendingMoves = []
+        for step in moves { move(step) }
         if submit { perform() }
     }
 

@@ -26,6 +26,15 @@ final class ClipboardHistory {
     private(set) var candidates: [Candidate] = []
     private(set) var visible = false
     private(set) var loading = false
+    private var hasMore = false
+    private var needsAll = false
+    var waitingForRows: Bool { loading && (candidates.isEmpty || (hasMore && needsAll)) }
+
+    func requestAll() {
+        guard visible, !needsAll else { return }
+        needsAll = true
+        if hasMore || loading { load() }
+    }
     private(set) var policy = "Not checked"
     private(set) var problem: String?
     private(set) var warning: String?
@@ -175,6 +184,8 @@ final class ClipboardHistory {
         loadTask?.cancel()
         loadTask = nil
         loading = false
+        needsAll = false
+        hasMore = false
         entries = [:]
         candidates = []
     }
@@ -210,12 +221,14 @@ final class ClipboardHistory {
         }
         loadTask = Task {
             do {
-                let snapshot = try await store.snapshot(retention: retention, now: .now, reusing: entries)
+                let snapshot = try await store.snapshot(retention: retention, now: .now, reusing: entries,
+                                                        limit: needsAll ? .max : 50)
                 try Task.checkCancellation()
                 let rows = try await Self.rows(snapshot.items, reusing: candidates)
                 guard !Task.isCancelled, visible, enabled else { return }
                 entries = rows.entries
                 candidates = rows.candidates
+                hasMore = snapshot.hasMore
                 loading = false
                 problem = snapshot.unreadable ? "Some entries are unreadable. Check Keychain access." : nil
                 changed()

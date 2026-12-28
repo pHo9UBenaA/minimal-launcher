@@ -18,6 +18,7 @@ struct HistoryLimits: Sendable {
 struct HistorySnapshot: Sendable {
     var items: [HistoryItem] = []
     var unreadable = false
+    var hasMore = false
 }
 
 actor HistoryStore {
@@ -68,7 +69,8 @@ actor HistoryStore {
         try snapshot(retention: retention, now: now).items
     }
 
-    func snapshot(retention: ClipboardRetention, now: Date, reusing existing: [Int64: HistoryItem] = [:]) throws -> HistorySnapshot {
+    func snapshot(retention: ClipboardRetention, now: Date, reusing existing: [Int64: HistoryItem] = [:],
+                  limit: Int = .max) throws -> HistorySnapshot {
         var snapshot = HistorySnapshot()
         guard FileManager.default.fileExists(atPath: file.path) else { return snapshot }
         let db = try Database(file)
@@ -79,6 +81,7 @@ actor HistoryStore {
                 try Task.checkCancellation()
                 let date = Date(timeIntervalSince1970: sqlite3_column_double(statement, 1))
                 guard !retention.isExpired(copiedAt: date, now: now) else { continue }
+                if snapshot.items.count >= limit { snapshot.hasMore = true; break }
                 let id = sqlite3_column_int64(statement, 0)
                 if let item = existing[id], item.copiedAt == date {
                     snapshot.items.append(item)

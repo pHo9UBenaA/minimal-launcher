@@ -217,6 +217,30 @@ import Testing
     #expect(session.log.modes.count == 3)
 }
 
+@MainActor @Test func historyOpensWithABoundedPageAndSearchesBeyondItBeforeReturn() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    try await session.store.save("oldest match", at: .now)
+    for number in 0..<51 { try await session.store.save("item \(number)", at: .now) }
+    model.query = "clipboard"
+    model.perform()
+    try await session.wait { model.history.visible && !model.searching }
+    #expect(model.results.count == 50)
+    #expect(model.current?.title == "item 50")
+    model.query = "oldest"
+    model.perform()
+    try await session.wait { !model.history.visible }
+    #expect(session.board.string(forType: .string) == "oldest match")
+    session.controller.preparePanel()
+    model.query = "clipboard"
+    model.perform()
+    try await session.wait { model.history.visible && !model.searching }
+    model.move(-1)
+    try await session.wait { !model.searching }
+    #expect(model.current?.title == "oldest match")
+}
+
 @MainActor @Test func historyEditingKeysAndScopeTransitionsAreIndependent() async throws {
     let session = try Interaction()
     defer { session.finish() }

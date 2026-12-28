@@ -72,6 +72,9 @@ struct LauncherView: View {
                         }
                         .buttonStyle(.plain).id(item.action)
                         .disabled(model.searching)
+                        .onAppear {
+                            if model.history.visible && index == model.results.count - 1 { model.history.requestAll() }
+                        }
                         .accessibilityAddTraits(!model.searching && model.selection == index ? .isSelected : [])
                     }
                 }.padding(8)
