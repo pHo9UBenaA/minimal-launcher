@@ -5,24 +5,37 @@ import LauncherCore
 @MainActor @Observable
 final class LauncherModel {
     let index: LocalIndex
-    let history = ClipboardHistory()
-    let appHistory = AppLaunchHistory()
-    var browserID = UserDefaults.standard.string(forKey: "browser") ?? "com.google.Chrome" {
-        didSet { UserDefaults.standard.set(browserID, forKey: "browser"); refresh() }
+    let history: ClipboardHistory
+    let appHistory: AppLaunchHistory
+    private let defaults: UserDefaults
+    let availableBrowsers: [Browser]
+    var browserID: String {
+        didSet { defaults.set(browserID, forKey: "browser"); refresh() }
     }
-    var browser: Browser? { browsers.first { $0.id == browserID } }
-    var webEnabled = UserDefaults.standard.object(forKey: "web") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(webEnabled, forKey: "web"); refresh() }
+    var browser: Browser? { availableBrowsers.first { $0.id == browserID } }
+    var webEnabled: Bool {
+        didSet { defaults.set(webEnabled, forKey: "web"); refresh() }
     }
-    var privateEnabled = UserDefaults.standard.bool(forKey: "privateSearch") {
-        didSet { UserDefaults.standard.set(privateEnabled, forKey: "privateSearch"); refresh() }
+    var privateEnabled: Bool {
+        didSet { defaults.set(privateEnabled, forKey: "privateSearch"); refresh() }
     }
-    var opener = UserDefaults.standard.string(forKey: "opener") ?? "finder" {
-        didSet { UserDefaults.standard.set(opener, forKey: "opener") }
+    var opener: String {
+        didSet { defaults.set(opener, forKey: "opener") }
     }
 
-    init(index: LocalIndex = LocalIndex()) {
+    init(index: LocalIndex = LocalIndex(), history: ClipboardHistory = ClipboardHistory(),
+         defaults: UserDefaults = .standard, availableBrowsers: [Browser] = browsers) {
         self.index = index
+        self.history = history
+        self.defaults = defaults
+        self.availableBrowsers = availableBrowsers
+        appHistory = AppLaunchHistory(defaults: defaults)
+        browserID = defaults.string(forKey: "browser") ?? "com.google.Chrome"
+        webEnabled = defaults.object(forKey: "web") as? Bool ?? true
+        privateEnabled = defaults.bool(forKey: "privateSearch")
+        opener = defaults.string(forKey: "opener") ?? "finder"
+        shortcut = Shortcut(savedValue: defaults.string(forKey: "shortcut"))
+        history.changed = { [weak self] in self?.refresh() }
         index.changed = { [weak self] in
             guard let self, !self.history.visible else { return }
             self.refresh()
@@ -30,7 +43,6 @@ final class LauncherModel {
     }
 
     func start() {
-        history.changed = { [weak self] in self?.refresh() }
         history.configure()
         index.reloadApps()
         index.reloadFolders()
@@ -62,7 +74,9 @@ final class LauncherModel {
     private var submitWhenReady = false
     var searching = false
     var message: String?
-    var shortcut = Shortcut(savedValue: UserDefaults.standard.string(forKey: "shortcut"))
+    var shortcut: Shortcut {
+        didSet { defaults.set(shortcut.rawValue, forKey: "shortcut") }
+    }
     var shortcutActive = false
     var shortcutConflict: Shortcut?
     var showSettings: () -> Void = {}

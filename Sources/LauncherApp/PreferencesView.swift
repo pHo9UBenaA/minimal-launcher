@@ -106,7 +106,7 @@ struct PreferencesView: View {
                 Toggle("Search Google", isOn: $model.webEnabled)
                 if model.webEnabled {
                     Picker("Browser", selection: $model.browserID) {
-                        ForEach(browsers) { Text($0.label).tag($0.id) }
+                        ForEach(model.availableBrowsers) { Text($0.label).tag($0.id) }
                     }
                     if model.browser?.supportsPrivateSearch == true {
                         Toggle("Private window action", isOn: $model.privateEnabled)
