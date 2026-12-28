@@ -150,7 +150,9 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
         case 51 where modifiers == [.command, .shift] && model.history.visible:
             if !event.isARepeat { model.deleteSelection() }
         case 36 where !model.history.visible && (modifiers == .command || modifiers == [.command, .shift]):
-            if !event.isARepeat { model.searchWeb(privateMode: modifiers.contains(.shift)) }
+            let privateMode = modifiers.contains(.shift)
+            guard model.canSearchWeb(privateMode: privateMode) else { return event }
+            if !event.isARepeat { model.searchWeb(privateMode: privateMode) }
         case 43 where modifiers == .command: model.showSettings()
         default: return event
         }
@@ -202,9 +204,10 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     func toggle() {
         if panel.isVisible { hide(); return }
+        interactions.emitEvent("Open requested")
         preparePanel()
         present(panel)
-        panel.makeFirstResponder(panel.searchField)
+        if panel.makeFirstResponder(panel.searchField) { interactions.emitEvent("Search focused") }
     }
 
     func preparePanel() {
@@ -223,6 +226,7 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     private func hide() {
         panel.orderOut(nil)
+        interactions.emitEvent("Panel dismissed")
         if model.history.visible { panel.contentView = nil }
         panel.searchField.stringValue = ""
         model.resetPanel(hidden: true)

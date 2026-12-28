@@ -1,6 +1,10 @@
 import AppKit
 import Observation
+import OSLog
 import LauncherCore
+
+// Points of Interest intentionally carry no user input, result names or paths.
+let interactions = OSSignposter(subsystem: "io.github.pho9ubenaa.minimal-launcher", category: .pointsOfInterest)
 
 @MainActor @Observable
 final class LauncherModel {
@@ -48,7 +52,12 @@ final class LauncherModel {
         index.reloadFolders()
     }
 
-    var query = "" { didSet { refresh(newInput: true) } }
+    var query = "" {
+        didSet {
+            if !hidden { interactions.emitEvent("Query changed") }
+            refresh(newInput: true)
+        }
+    }
     private var hidden = false
     private var pendingMoves: [Int] = []
     private var pendingTarget: Action?
@@ -90,6 +99,7 @@ final class LauncherModel {
     }
 
     func move(_ step: Int) {
+        interactions.emitEvent("Navigation")
         if actionsVisible {
             let actions = menuActions
             let start = actions.firstIndex(of: menuSelection) ?? 0
@@ -157,6 +167,7 @@ final class LauncherModel {
     }
 
     func applyResults(_ matches: [Candidate], preserving target: Action?) {
+        interactions.emitEvent("Results committed")
         results = matches
         if let target {
             selection = matches.firstIndex { $0.action == target } ?? -1
@@ -174,16 +185,21 @@ final class LauncherModel {
         if submit { perform() }
     }
 
-    func searchWeb(privateMode: Bool) {
+    func canSearchWeb(privateMode: Bool) -> Bool {
         guard !history.visible, webEnabled, let browser,
-              !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !privateMode || (privateEnabled && browser.supportsPrivateSearch) else { return }
+              !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return !privateMode || (privateEnabled && browser.supportsPrivateSearch)
+    }
+
+    func searchWeb(privateMode: Bool) {
+        guard canSearchWeb(privateMode: privateMode), let browser else { return }
         let input = query
         let message = privateMode ? "Check Chrome, Incognito availability and Automation permission." : "Check that Chrome is installed."
         launch(failure: message) { try await browser.search(input, privateMode: privateMode) }
     }
 
     func perform() {
+        interactions.emitEvent("Submit")
         if actionsVisible { performMenu(menuSelection); return }
         performCurrent()
     }

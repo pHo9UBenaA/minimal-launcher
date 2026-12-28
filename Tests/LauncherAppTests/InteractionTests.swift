@@ -157,7 +157,7 @@ import Testing
     try await session.wait { !model.searching }
     #expect(model.current == nil)
     #expect(session.log.modes.isEmpty)
-    #expect(try session.consumed(36, modifiers: [.command, .shift]))
+    #expect(try !session.consumed(36, modifiers: [.command, .shift]))
     #expect(session.log.modes.isEmpty)
     model.privateEnabled = true
     #expect(try session.consumed(36, modifiers: [.command, .shift]))
@@ -175,6 +175,7 @@ import Testing
     model.webEnabled = false
     session.controller.preparePanel()
     model.query = "disabled"
+    #expect(try !session.consumed(36, modifiers: .command))
     model.searchWeb(privateMode: false)
     try await session.wait { !model.searching }
     #expect(session.log.modes.count == 3)
@@ -251,6 +252,42 @@ import Testing
         }
     }
     #expect(covered * 100 >= total * 90)
+}
+
+@MainActor @Test func offscreenInputToLayout() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    let panel = session.controller.panel
+    var queries: [Duration] = []
+    var navigation: [Duration] = []
+    var openings: [Duration] = []
+    var dismissals: [Duration] = []
+    let clock = ContinuousClock()
+    for _ in 0..<20 {
+        model.dismiss()
+        openings.append(clock.measure { session.controller.toggle() })
+        let start = clock.now
+        model.query = "set"
+        model.query = "settings"
+        while model.searching && clock.now - start < .seconds(2) { await Task.yield() }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        queries.append(clock.now - start)
+        try #require(model.current?.action == .settings)
+        navigation.append(clock.measure {
+            model.move(1)
+            panel.contentView?.layoutSubtreeIfNeeded()
+        })
+        #expect(model.current?.action == .web(privateMode: false))
+        model.move(-1)
+        model.showSettings = model.dismiss
+        dismissals.append(clock.measure { model.perform() })
+        try #require(model.results.isEmpty && !model.searching)
+    }
+    for (name, samples) in [("prepare", openings), ("input-layout", queries), ("move", navigation), ("dismiss", dismissals)] {
+        let sorted = samples.sorted()
+        print("Offscreen \(name) p50: \(sorted[9]), p95: \(sorted[18])")
+    }
 }
 
 @MainActor @Test func closingAnActiveSearchDiscardsQueuedSubmission() async throws {

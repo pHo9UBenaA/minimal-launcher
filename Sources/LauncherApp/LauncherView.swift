@@ -79,6 +79,7 @@ struct LauncherView: View {
             }
             .onChange(of: model.searching ? nil : model.current?.action) { _, action in
                 guard !model.searching else { return }
+                interactions.emitEvent("Selection updated")
                 if model.selection <= 0 { proxy.scrollTo("heading", anchor: .top) }
                 else if let action { proxy.scrollTo(action) }
             }
@@ -182,7 +183,8 @@ private struct SearchField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard !textView.hasMarkedText(), selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            guard !textView.hasMarkedText(), NSApp.currentEvent?.modifierFlags.contains(.command) != true,
+                  selector == #selector(NSResponder.insertNewline(_:)) else { return false }
             model.perform()
             return true
         }
