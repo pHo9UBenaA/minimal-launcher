@@ -34,7 +34,7 @@ jobs:
         run: Scripts/coverage
       - name: Check search latency
         run: Scripts/benchmark
-      - name: Check retention mutations with Muter 17
+      - name: Check retention and browser routing mutations with Muter 17
         run: |
           tools=$(mktemp -d)
           curl --fail --silent --show-error --location --max-time 60 \

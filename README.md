@@ -79,7 +79,7 @@ Enable **Private window action** in Settings. Test with a non-sensitive query fi
 
 ## CI and releases
 
-Pull requests check release tests, production line coverage (90%), search latency, retention mutations and a verified DMG on a macOS runner. Download the `macOS-arm64` artifact from the workflow run for seven days. Only successful pushes to `main` publish GitHub Releases. Tags use `v<CFBundleShortVersionString>-build.<run number>`; change the marketing version in `Resources/Info.plist`. Release visibility follows repository visibility.
+Pull requests check release tests, production line coverage (90%), search latency, retention and browser routing mutations, and a verified DMG on a macOS runner. Download the `macOS-arm64` artifact from the workflow run for seven days. Only successful pushes to `main` publish GitHub Releases. Tags use `v<CFBundleShortVersionString>-build.<run number>`; change the marketing version in `Resources/Info.plist`. Release visibility follows repository visibility.
 
 Build the installer locally with `Scripts/dmg` using the same `SIGN_IDENTITY` setting. The disk image and checksum are in `.build/dist/`. Before committing workflow changes, run `Scripts/lint-actions.sh` with `ghalint`, `zizmor`, `actionlint`, `shellcheck` and an authenticated `gh` CLI or GitHub token.
 
@@ -97,10 +97,10 @@ Scripts/test -c release --filter offscreenInputToLayout
 
 ### Mutation testing
 
-Install [Muter 17](https://github.com/muter-mutation-testing/muter/releases/tag/17) on `PATH` or place its executable at `.build/tools/muter`. Run the retention check from the repository root:
+Install [Muter 17](https://github.com/muter-mutation-testing/muter/releases/tag/17) on `PATH` or place its executable at `.build/tools/muter`. Run the retention and browser routing checks from the repository root:
 
 ```sh
 PATH="$PWD/.build/tools:$PATH" Scripts/mutation
 ```
 
-At least 90% of applied retention mutations must fail tests. Build errors do not count as detected mutations.
+At least 90% of mutations across `ClipboardRetention.swift`, `SearchScope.swift` and `Browser.swift` must fail tests. Build errors do not count as detected mutations.
