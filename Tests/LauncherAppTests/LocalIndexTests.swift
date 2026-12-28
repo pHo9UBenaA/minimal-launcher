@@ -104,6 +104,35 @@ func filesystemChangesReachTheNextSearchWithoutMovingSelection(subfolder: String
     }
 }
 
+@MainActor @Test func scopedFolderChangesRemainSearchableAcrossRefreshAndRemoval() async throws {
+    try await withIndex { index, root, defaults in
+        let child = root.appending(path: "Child", directoryHint: .isDirectory)
+        let nested = child.appending(path: "Added", directoryHint: .isDirectory)
+        let files = FileManager.default
+        try files.createDirectory(at: child, withIntermediateDirectories: true)
+        let bookmarks = try [root, child].map {
+            try $0.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess])
+        }
+        defaults.set(bookmarks, forKey: "roots")
+        index.reloadFolders()
+        defer { index.directoriesEnabled = false }
+        try await waitUntil("folder restore") { !index.indexingFolders }
+        #expect(index.warning == nil)
+        #expect(index.roots.count == 2)
+        #expect(index.folders.filter { $0.title == "Child" }.count == 1)
+        try files.createDirectory(at: nested, withIntermediateDirectories: false)
+        try await waitUntil("new folder") { !index.indexingFolders && index.folders.contains { $0.title == "Added" } }
+        await #expect(throws: DispatchFailure.self) { try await index.openFolder(nested, using: "unregistered") }
+        let parent = try #require(index.roots.first)
+        index.remove(parent)
+        try await waitUntil("parent removal") { !index.indexingFolders }
+        #expect(index.folders.map(\.title) == ["Added", "Child"])
+        #expect(index.roots.count == 1)
+        try files.removeItem(at: nested)
+        try await waitUntil("nested removal") { !index.folders.contains { $0.title == "Added" } }
+    }
+}
+
 @MainActor @Test func disabledFolderSearchDefersBookmarkRecoveryUntilEnabled() async throws {
     try await withIndex { index, _, defaults in
         let invalid = [Data("not a bookmark".utf8)]
