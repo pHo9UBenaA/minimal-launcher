@@ -29,7 +29,10 @@ public struct Candidate: Sendable {
 }
 
 private func normalized(_ text: String) -> String {
-    text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    // Width folding alone leaves half-width voicing marks detached from their kana.
+    let kana = text.unicodeScalars.contains { $0.value == 0xFF9E || $0.value == 0xFF9F }
+        ? text.applyingTransform(.fullwidthToHalfwidth, reverse: true) ?? text : text
+    return kana.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
 }
 
 private enum Rank: Int, CaseIterable {
@@ -53,8 +56,9 @@ private func asciiRank(_ key: String, query: [UInt8]) -> Rank? {
 private func rank(_ key: String, query: String) -> Rank? {
     if key == query { return .exact }
     if key.hasPrefix(query) { return .prefix }
-    if key.contains(query) { return .substring }
-    var rest = key[...]
+    guard let first = query.first, let start = key.firstIndex(of: first) else { return nil }
+    if key[start...].contains(query) { return .substring }
+    var rest = key[start...]
     for letter in query {
         guard let index = rest.firstIndex(of: letter) else { return nil }
         rest = rest[rest.index(after: index)...]
@@ -76,6 +80,11 @@ private func bestRank(_ item: Candidate, needle: String, bytes: [UInt8]) -> Rank
 
 public func search(_ items: [Candidate], query: String, limit: Int = 50,
                    lastLaunch: [String: Date] = [:]) -> [Candidate] {
+    rankedMatches(items, query: query, limit: limit, lastLaunch: lastLaunch)
+}
+
+func rankedMatches(_ items: some Sequence<Candidate>, query: String, limit: Int,
+                   lastLaunch: [String: Date]) -> [Candidate] {
     guard limit > 0 else { return [] }
     let needle = normalized(query.trimmingCharacters(in: .whitespacesAndNewlines))
     if needle.isEmpty && lastLaunch.isEmpty { return Array(items.prefix(limit)) }

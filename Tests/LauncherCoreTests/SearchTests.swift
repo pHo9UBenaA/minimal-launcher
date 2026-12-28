@@ -2,6 +2,13 @@ import Foundation
 import Testing
 import LauncherCore
 
+@Test func voicedKanaMatchAcrossWidthsWithoutMergingDistinctSounds() {
+    let items = ["ガイド", "ハン", "パン", "バン"].map { Candidate($0, action: .settings) }
+    #expect(search(items, query: "ｶﾞｲﾄﾞ").map(\.title) == ["ガイド"])
+    #expect(search(items, query: "ﾊﾟﾝ").map(\.title) == ["パン"])
+    #expect(search([Candidate("ｶﾞｲﾄﾞ", action: .settings)], query: "ガイド").count == 1)
+}
+
 @Test func ranksExactPrefixSubstringAndSubsequence() {
     let names = ["Calendar", "Local", "Cal", "Calculator", "Camel"]
     #expect(matches(names, "cal") == ["Cal", "Calendar", "Calculator", "Local", "Camel"])

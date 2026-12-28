@@ -13,12 +13,12 @@ public enum SearchScope: Sendable {
         case .history(let clips):
             return search(clips, query: input, limit: clips.count)
         case let .launcher(commands, applications, folders, web):
-            let apps = search(applications, query: input, lastLaunch: lastLaunch)
-            let local = commands + apps + search(folders, query: input)
             if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return search(local, query: input)
+                let apps = search(applications, query: input, lastLaunch: lastLaunch)
+                return Array([commands, apps, folders].joined().prefix(50))
             }
-            var results = search(local, query: input, lastLaunch: lastLaunch)
+            var results = rankedMatches([commands, applications, folders].joined(), query: input,
+                                        limit: 50, lastLaunch: lastLaunch)
             guard web != .off else { return results }
             results.append(Candidate("Search Google for “\(input)”", action: .web(privateMode: false)))
             if web == .privateAvailable {
