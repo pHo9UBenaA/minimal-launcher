@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 import LauncherCore
 
@@ -48,7 +49,8 @@ struct LauncherView: View {
     }
 
     private var results: some View {
-        ScrollViewReader { proxy in
+        let displayed = model.revision
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     Text(model.history.visible ? "Clipboard History" : (model.query.isEmpty ? "Suggestions" : "Results"))
@@ -56,10 +58,7 @@ struct LauncherView: View {
                         .id("heading")
                     ForEach(model.results.enumerated(), id: \.element.action) { index, item in
                         Button {
-                            guard !model.searching, model.results.indices.contains(index),
-                                  model.results[index].action == item.action else { return }
-                            model.selection = index
-                            model.performCurrent()
+                            model.activateRow(index, revision: displayed)
                         } label: {
                             HStack(spacing: 12) {
                                 item.action.icon.frame(width: 24, height: 24)
@@ -80,6 +79,9 @@ struct LauncherView: View {
             .onChange(of: model.searching ? nil : model.current?.action) { _, action in
                 guard !model.searching else { return }
                 interactions.emitEvent("Selection updated")
+                if NSWorkspace.shared.isVoiceOverEnabled, model.selection >= 0 {
+                    AccessibilityNotification.Announcement("Result \(model.selection + 1) of \(model.results.count)").post()
+                }
                 if model.selection <= 0 { proxy.scrollTo("heading", anchor: .top) }
                 else if let action { proxy.scrollTo(action) }
             }
@@ -94,14 +96,19 @@ struct LauncherView: View {
     }
 
     private var actions: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let displayed = model.revision
+        return VStack(alignment: .leading, spacing: 2) {
             Text("Actions").font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
             if let current = model.current, !model.searching {
-                Button { model.performMenu(.primary) } label: {
+                Button {
+                    if model.revision == displayed && model.current?.action == current.action { model.performMenu(.primary) }
+                } label: {
                     HStack { Text(current.action.verb); Spacer(); shortcut("↩") }
                 }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .primary))
                 if model.history.visible {
-                    Button { model.performMenu(.delete) } label: {
+                    Button {
+                        if model.revision == displayed && model.current?.action == current.action { model.performMenu(.delete) }
+                    } label: {
                         HStack { Text("Delete Entry"); Spacer(); shortcut("⌘", "⇧", "⌫") }
                     }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .delete))
                 }

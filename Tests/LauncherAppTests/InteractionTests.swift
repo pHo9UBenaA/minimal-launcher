@@ -147,6 +147,42 @@ import Testing
     #expect(!model.actionsVisible)
 }
 
+@MainActor @Test func lateClickCannotSubmitAnotherQueryAtTheSameWebRow() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let model = session.model
+    model.query = "unmatched first"
+    try await session.wait { !model.searching }
+    let rendered = model.revision
+    model.query = "unmatched second"
+    try await session.wait { !model.searching }
+    model.activateRow(0, revision: rendered)
+    #expect(model.query == "unmatched second")
+    #expect(session.log.modes.isEmpty)
+    model.activateRow(0, revision: model.revision)
+    try await session.wait { session.log.modes == ["regular"] }
+}
+
+@MainActor @Test func compositionKeepsReturnAndNavigationInTheEditor() async throws {
+    let session = try Interaction()
+    defer { session.finish() }
+    let panel = session.controller.panel
+    let field = panel.searchField
+    let delegate = try #require(field.delegate)
+    let editor = NSTextView()
+    editor.setMarkedText("にほん", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(editor.hasMarkedText())
+    let enter = #selector(NSResponder.insertNewline(_:))
+    #expect(delegate.control?(field, textView: editor, doCommandBy: enter) == false)
+    field.stringValue = "日本"
+    delegate.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+    #expect(session.model.query == "日本")
+    editor.unmarkText()
+    #expect(delegate.control?(field, textView: editor, doCommandBy: enter) == true)
+    try await session.wait { !session.model.searching }
+    #expect(session.log.modes.isEmpty)
+}
+
 @MainActor @Test func explicitWebDispatchNeverDowngradesOrSendsOnImplicitReturn() async throws {
     let session = try Interaction()
     defer { session.finish() }

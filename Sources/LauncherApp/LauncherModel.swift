@@ -79,7 +79,7 @@ final class LauncherModel {
     var actionsVisible = false {
         didSet { menuSelection = menuActions.first ?? .settings }
     }
-    private var revision = 0
+    private(set) var revision = 0
     private var submitWhenReady = false
     var searching = false
     var message: String?
@@ -214,7 +214,13 @@ final class LauncherModel {
         }
     }
 
-    func performCurrent() {
+    func activateRow(_ index: Int, revision displayed: Int) {
+        guard !searching, displayed == revision, results.indices.contains(index) else { return }
+        selection = index
+        performCurrent()
+    }
+
+    private func performCurrent() {
         actionsVisible = false
         if searching { submitWhenReady = true; return }
         guard let current else { return }
