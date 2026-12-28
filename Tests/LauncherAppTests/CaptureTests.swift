@@ -58,7 +58,13 @@ import Testing
     try await waitFor { history.candidates.count == 1 }
     #expect(!history.copy(id))
     history.remove()
+    #expect(history.removing)
     try await waitFor { history.candidates.isEmpty && !history.loading }
+    #expect(history.cleared)
+    board.clearContents()
+    board.setString("new entry", forType: .string)
+    await history.checkForCopy()
+    #expect(!history.cleared)
     history.close()
     #expect(!history.visible)
 }

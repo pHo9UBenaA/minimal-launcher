@@ -238,6 +238,7 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     func openSettings() {
         hide()
+        settings.identifier = PreferencesView.windowID
         settings.title = "Minimal Launcher Settings"
         settings.isReleasedWhenClosed = false
         settings.center()

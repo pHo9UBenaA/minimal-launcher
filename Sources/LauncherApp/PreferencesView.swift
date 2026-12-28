@@ -34,6 +34,7 @@ private struct HistoryControls: View {
 }
 
 struct PreferencesView: View {
+    static let windowID = NSUserInterfaceItemIdentifier("launcher.settings")
     @Bindable var model: LauncherModel
     @State private var confirmClear = false
     @State private var loginItem = LoginItemSetting(service: SMAppService.mainApp)
@@ -49,8 +50,7 @@ struct PreferencesView: View {
                 ))
                 .disabled(loginItem.needsApproval)
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
-                    guard (notification.object as? NSWindow)?.isKeyWindow == true,
-                          notification.object as? LauncherPanel == nil else { return }
+                    guard (notification.object as? NSWindow)?.identifier == Self.windowID else { return }
                     loginItem.refresh()
                     history.updatePolicy()
                 }
@@ -128,7 +128,9 @@ struct PreferencesView: View {
                 HistoryControls(history: history)
                 LabeledContent("Pasteboard access", value: history.policy)
                 if let problem = history.problem { Text(problem).foregroundStyle(.orange) }
+                if history.cleared { Text("Clipboard history cleared.") }
                 Button("Clear History…", role: .destructive) { confirmClear = true }
+                    .disabled(history.removing)
                     .confirmationDialog("Delete all clipboard history?", isPresented: $confirmClear) {
                         Button("Delete All", role: .destructive) { history.remove() }
                     }

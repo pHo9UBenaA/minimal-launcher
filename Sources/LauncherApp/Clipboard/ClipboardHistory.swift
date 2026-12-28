@@ -28,7 +28,8 @@ final class ClipboardHistory {
     private(set) var loading = false
     private var hasMore = false
     private var needsAll = false
-    private var removing = false
+    private(set) var removing = false
+    private(set) var cleared = false
     var waitingForRows: Bool { removing || (loading && (candidates.isEmpty || (hasMore && needsAll))) }
 
     private(set) var policy = "Not checked"
@@ -162,6 +163,7 @@ final class ClipboardHistory {
         let now = Date.now
         do {
             try await store.save(text, at: now, limits: limits)
+            cleared = false
             if let deadline = retention.deadline(for: now), nextExpiry.map({ deadline < $0 }) ?? true { scheduleExpiry() }
             if visible { load() }
         } catch is CancellationError {
@@ -208,12 +210,14 @@ final class ClipboardHistory {
     func remove(_ id: Int64? = nil) {
         guard !removing else { return }
         removing = true
+        cleared = false
         loadTask?.cancel()
         if id == nil { monitor?.cancel() }
         if visible { changed(.contents) }
         Task {
             do {
                 if let id { try await store.delete(id: id) } else { try await store.clear() }
+                cleared = id == nil
                 problem = nil
             } catch {
                 reportFailure(.readFailed)
