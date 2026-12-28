@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 import Security
 
-enum HistoryError: Error {
-    case keyUnavailable, storage, invalidPayload
+enum HistoryError: Error, Equatable {
+    case keyUnavailable, storage, invalidPayload, itemTooLarge, overBudget
 }
 
-func historyKey() throws -> SymmetricKey {
+func historyKey(allowCreation: Bool) throws -> SymmetricKey {
     let item: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: Bundle.main.bundleIdentifier ?? "io.github.pho9ubenaa.minimal-launcher",
@@ -20,7 +20,7 @@ func historyKey() throws -> SymmetricKey {
     if status == errSecSuccess, let data = result as? Data, data.count == 32 {
         return SymmetricKey(data: data)
     }
-    guard status == errSecItemNotFound else { throw HistoryError.keyUnavailable }
+    guard allowCreation, status == errSecItemNotFound else { throw HistoryError.keyUnavailable }
     let key = SymmetricKey(size: .bits256)
     var newItem = item
     newItem[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
