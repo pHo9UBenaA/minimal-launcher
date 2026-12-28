@@ -19,6 +19,18 @@ func open(_ url: URL, with bundleID: String) async throws {
     try await workspace.open([url], withApplicationAt: app, configuration: .init())
 }
 
+@concurrent func validateApplication(_ candidate: URL, expectedID: String) async throws {
+    var url = candidate
+    url.removeAllCachedResourceValues()
+    let values = try url.resourceValues(forKeys: [.isApplicationKey, .isSymbolicLinkKey])
+    guard values.isApplication == true, values.isSymbolicLink == false else { throw DispatchFailure.unavailable }
+    if expectedID != url.path {
+        let info = try Data(contentsOf: url.appending(path: "Contents/Info.plist"))
+        let plist = try PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any]
+        guard plist?["CFBundleIdentifier"] as? String == expectedID else { throw DispatchFailure.unavailable }
+    }
+}
+
 func validatedDirectory(_ candidate: URL, in root: URL) throws -> URL {
     var url = candidate
     url.removeAllCachedResourceValues()

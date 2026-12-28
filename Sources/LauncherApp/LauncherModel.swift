@@ -48,7 +48,16 @@ final class LauncherModel {
     }
     var results: [Candidate] = []
     var selection = 0
-    var actionsVisible = false
+    enum MenuAction { case primary, delete, settings }
+    var menuActions: [MenuAction] {
+        guard !searching, let current else { return [.settings] }
+        if case .copy = current.action { return [.primary, .delete, .settings] }
+        return [.primary, .settings]
+    }
+    private(set) var menuSelection = MenuAction.primary
+    var actionsVisible = false {
+        didSet { menuSelection = menuActions.first ?? .settings }
+    }
     private var revision = 0
     private var submitWhenReady = false
     var searching = false
@@ -58,7 +67,7 @@ final class LauncherModel {
     var shortcutConflict: Shortcut?
     var showSettings: () -> Void = {}
     var dismiss: () -> Void = {}
-    var showLaunchError: () -> Void = {}
+    var showLaunchError: (String) -> Void = { _ in }
     var changeShortcut: (Shortcut) -> Void = { _ in }
     @ObservationIgnored private var searchTask: Task<[Candidate], Never>?
 
@@ -67,6 +76,12 @@ final class LauncherModel {
     }
 
     func move(_ step: Int) {
+        if actionsVisible {
+            let actions = menuActions
+            let start = actions.firstIndex(of: menuSelection) ?? 0
+            menuSelection = actions[(start + step + actions.count) % actions.count]
+            return
+        }
         if searching {
             if !submitWhenReady { pendingMoves.append(step) }
             return
@@ -150,10 +165,26 @@ final class LauncherModel {
               !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !privateMode || (privateEnabled && browser.supportsPrivateSearch) else { return }
         let input = query
-        launch { try await browser.search(input, privateMode: privateMode) }
+        let message = privateMode ? "Check Chrome, Incognito availability and Automation permission." : "Check that Chrome is installed."
+        launch(failure: message) { try await browser.search(input, privateMode: privateMode) }
     }
 
     func perform() {
+        if actionsVisible { performMenu(menuSelection); return }
+        performCurrent()
+    }
+
+    func performMenu(_ action: MenuAction) {
+        guard menuActions.contains(action) else { actionsVisible = false; return }
+        actionsVisible = false
+        switch action {
+        case .primary: performCurrent()
+        case .delete: deleteSelection()
+        case .settings: showSettings()
+        }
+    }
+
+    func performCurrent() {
         actionsVisible = false
         if searching { submitWhenReady = true; return }
         guard let current else { return }
@@ -166,13 +197,20 @@ final class LauncherModel {
             if history.copy(id) { dismiss() } else { message = "Could not copy this entry." }
         case .application(let url) where index.applicationsEnabled:
             guard let id = current.appID else { return }
-            launch { [appHistory] in
+            launch(failure: "Application unavailable or changed. Refresh the index.") { [appHistory, index] in
+                guard index.applicationsEnabled, index.applications.contains(where: { $0.action == current.action && $0.appID == id }) else {
+                    throw DispatchFailure.unavailable
+                }
+                try await validateApplication(url, expectedID: id)
                 try await appHistory.launch(id) {
                     try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
                 }
             }
         case .directory(let url) where index.directoriesEnabled:
-            launch { try await self.index.openFolder(url, using: self.opener) }
+            let target = opener
+            launch(failure: "Check folder access and the selected opener in Settings.") {
+                try await self.index.openFolder(url, using: target)
+            }
         case .web(let isPrivate): searchWeb(privateMode: isPrivate)
         default: break
         }
@@ -192,13 +230,13 @@ final class LauncherModel {
     }
 
     @discardableResult
-    func launch(_ operation: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
+    func launch(failure: String = "Could not open the selected item.", _ operation: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
         dismiss()
         return Task {
             do {
                 try await operation()
             } catch {
-                showLaunchError()
+                showLaunchError(failure)
             }
         }
     }

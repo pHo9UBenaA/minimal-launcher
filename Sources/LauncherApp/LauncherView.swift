@@ -59,7 +59,7 @@ struct LauncherView: View {
                             guard !model.searching, model.results.indices.contains(index),
                                   model.results[index].action == item.action else { return }
                             model.selection = index
-                            model.perform()
+                            model.performCurrent()
                         } label: {
                             HStack(spacing: 12) {
                                 item.action.icon.frame(width: 24, height: 24)
@@ -96,23 +96,20 @@ struct LauncherView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Actions").font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
             if let current = model.current, !model.searching {
-                Button { model.perform() } label: {
+                Button { model.performMenu(.primary) } label: {
                     HStack { Text(current.action.verb); Spacer(); shortcut("↩") }
-                }
+                }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .primary))
                 if model.history.visible {
-                    Button {
-                        model.actionsVisible = false
-                        model.deleteSelection()
-                    } label: {
+                    Button { model.performMenu(.delete) } label: {
                         HStack { Text("Delete Entry"); Spacer(); shortcut("⌘", "⇧", "⌫") }
-                    }
+                    }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .delete))
                 }
             }
-            Button { model.showSettings() } label: {
+            Button { model.performMenu(.settings) } label: {
                 HStack { Text("Settings…"); Spacer(); shortcut("⌘", ",") }
-            }
+            }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .settings))
         }
-        .buttonStyle(ActionRowStyle()).padding(8).frame(width: 240)
+        .padding(8).frame(width: 240)
     }
 
     private func shortcut(_ keys: String...) -> some View {
@@ -127,10 +124,12 @@ struct LauncherView: View {
 }
 
 private struct ActionRowStyle: ButtonStyle {
+    let selected: Bool
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.paletteRow(highlighted: hovered || configuration.isPressed)
+        configuration.label.paletteRow(highlighted: selected || hovered || configuration.isPressed)
+            .accessibilityAddTraits(selected ? .isSelected : [])
             .onHover { hovered = $0 }
     }
 }

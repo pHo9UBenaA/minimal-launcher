@@ -108,7 +108,7 @@ func launchDismissesOnceBeforeOpeningAndReportsOnlyFailures(fails: Bool) async {
     let model = LauncherModel()
     var events: [String] = []
     model.dismiss = { events.append("dismiss") }
-    model.showLaunchError = { events.append("error") }
+    model.showLaunchError = { _ in events.append("error") }
 
     let task = model.launch {
         events.append("open")
@@ -117,6 +117,19 @@ func launchDismissesOnceBeforeOpeningAndReportsOnlyFailures(fails: Bool) async {
     #expect(events == ["dismiss"])
     await task.value
     #expect(events == (fails ? ["dismiss", "open", "error"] : ["dismiss", "open"]))
+}
+
+@MainActor @Test func actionKeysNavigateTheMenuWithoutChangingTheUnderlyingRow() {
+    let model = LauncherModel()
+    model.applyResults([Candidate("Item", action: .clipboard)], preserving: nil)
+    var settings = false
+    model.showSettings = { settings = true }
+    model.actionsVisible = true
+    model.move(1)
+    #expect(model.current?.action == .clipboard)
+    model.perform()
+    #expect(settings)
+    #expect(!model.actionsVisible)
 }
 
 @MainActor @Test func slashOnlyFocusesAnUnfocusedSearchField() {
