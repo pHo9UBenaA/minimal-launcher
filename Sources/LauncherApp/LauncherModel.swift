@@ -6,7 +6,7 @@ import LauncherCore
 final class LauncherModel {
     let index: LocalIndex
     let history = ClipboardHistory()
-    private let appHistory = AppLaunchHistory()
+    let appHistory = AppLaunchHistory()
     var browserID = UserDefaults.standard.string(forKey: "browser") ?? "com.google.Chrome" {
         didSet { UserDefaults.standard.set(browserID, forKey: "browser"); refresh() }
     }
@@ -110,7 +110,12 @@ final class LauncherModel {
             return
         }
         searching = true
-        let lastLaunch = appHistory.lastLaunch
+        if history.visible && history.loading && history.candidates.isEmpty {
+            results = []
+            searchTask = nil
+            return
+        }
+        let lastLaunch = appHistory.enabled ? appHistory.lastLaunch : [:]
         let task = Task.detached(priority: .userInitiated) { [scope, query] in
             return Task.isCancelled ? [] : scope.matches(query, lastLaunch: lastLaunch)
         }

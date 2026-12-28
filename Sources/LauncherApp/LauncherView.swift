@@ -28,7 +28,7 @@ struct LauncherView: View {
             Divider()
             HStack(spacing: 10) {
                 Image(systemName: "command.square.fill").font(.title3)
-                Text(model.message ?? "Minimal Launcher").lineLimit(1)
+                Text(model.history.warning ?? model.message ?? "Minimal Launcher").lineLimit(1)
                 Spacer()
                 if model.searching {
                     Text("Searching…")
@@ -63,7 +63,8 @@ struct LauncherView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 item.action.icon.frame(width: 24, height: 24)
-                                Text(item.title).lineLimit(1).truncationMode(.middle)
+                                Text(model.history.visible && model.history.masked ? "Hidden entry \(index + 1)" : item.title)
+                                    .lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 Text(item.action.detail).font(.caption).foregroundStyle(.secondary)
                                     .lineLimit(1).truncationMode(.middle)
@@ -83,7 +84,7 @@ struct LauncherView: View {
             }
             .overlay {
                 if model.results.isEmpty && !model.searching {
-                    ContentUnavailableView("No Results", systemImage: "magnifyingglass")
+                    ContentUnavailableView(model.history.visible && model.history.problem != nil ? "History Unavailable" : "No Results", systemImage: "magnifyingglass")
                 }
             }
         }

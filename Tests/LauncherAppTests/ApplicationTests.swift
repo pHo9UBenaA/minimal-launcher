@@ -21,6 +21,22 @@ import Testing
     #expect(AppLaunchHistory(defaults: defaults).lastLaunch == ["editor": next])
 }
 
+@MainActor @Test func clearingOrDisablingRankingNeverPreventsLaunchingOrRepopulatesHistory() async throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let history = AppLaunchHistory(defaults: defaults)
+    await history.launch("one") {}
+    await history.launch("two") { history.clear() }
+    history.enabled = false
+    var opened = false
+    await history.launch("three") { opened = true }
+    let restored = AppLaunchHistory(defaults: defaults)
+    #expect(opened)
+    #expect(!restored.enabled)
+    #expect(restored.lastLaunch.isEmpty)
+}
+
 @Test func onlyVisibleAppDirectoriesEnterTheIndex() throws {
     let files = FileManager.default
     let root = files.temporaryDirectory.appending(path: UUID().uuidString)

@@ -5,12 +5,24 @@ struct LauncherApp: App {
     @NSApplicationDelegateAdaptor(LauncherController.self) private var controller
 
     var body: some Scene {
-        MenuBarExtra("Minimal Launcher", systemImage: "command") {
+        MenuBarExtra {
+            if let warning = controller.model.history.warning {
+                Text(warning)
+                Button("Dismiss Warning") { controller.model.history.acknowledgeWarning() }
+                Divider()
+            }
+            if let conflict = controller.model.shortcutConflict { Text("\(conflict.rawValue) unavailable") }
             Button("Open Minimal Launcher") { controller.toggle() }
             Button("Settings…") { controller.openSettings() }.keyboardShortcut(",")
             Divider()
             Button("Quit Minimal Launcher") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
+        } label: {
+            if controller.model.history.warning != nil {
+                Label("Copy not saved", systemImage: "exclamationmark.triangle.fill")
+            } else {
+                Label("Minimal Launcher", systemImage: controller.model.shortcutConflict == nil ? "command" : "exclamationmark.triangle")
+            }
         }
     }
 }
@@ -42,14 +54,36 @@ final class LauncherPanel: NSPanel {
 
 @MainActor
 final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let model = LauncherModel()
+    fileprivate let model = LauncherModel()
     private var keyMonitor: Any?
+    private let banner = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+    private var dismissBanner: Task<Void, Never>?
+
+    private func notify(_ message: String) {
+        guard let frame = NSScreen.main?.visibleFrame else { return }
+        let view = NSHostingView(rootView: Label(message, systemImage: "exclamationmark.triangle.fill")
+            .padding().frame(width: 340).fixedSize(horizontal: false, vertical: true))
+        banner.contentView = view
+        banner.setContentSize(view.fittingSize)
+        banner.setFrameTopLeftPoint(NSPoint(x: frame.maxX - banner.frame.width - 12, y: frame.maxY - 12))
+        banner.level = .floating
+        banner.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        banner.hidesOnDeactivate = false
+        banner.orderFrontRegardless()
+        dismissBanner?.cancel()
+        dismissBanner = Task {
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            banner.orderOut(nil)
+        }
+    }
     private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
     private let panel = LauncherPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
     private lazy var settings = NSWindow(contentViewController: NSHostingController(rootView: PreferencesView(model: model)))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        model.history.notifySkippedCopy = { [weak self] in self?.notify($0) }
         model.resetPanel(hidden: true)
         model.start()
         panel.level = .floating
@@ -69,10 +103,7 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
         }
         model.changeShortcut = { [weak self] shortcut in self?.register(shortcut) }
         register(model.shortcut)
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
-            object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.model.history.configure() }
-            }
+        observeSession()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === panel,
                   (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
@@ -93,6 +124,29 @@ final class LauncherController: NSObject, NSApplicationDelegate, NSWindowDelegat
             }
             return nil
         }
+    }
+
+    private func observeSession() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        for (center, name) in [(workspace, NSWorkspace.didWakeNotification), (.default, .NSSystemClockDidChange)] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.model.history.configure() }
+            }
+        }
+        func observe(_ center: NotificationCenter, _ reason: String, _ inactive: Notification.Name, _ active: Notification.Name) {
+            for name in [inactive, active] {
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        if name == inactive && self.panel.isVisible { self.hide() }
+                        self.model.history.suspend(reason, active: name == inactive)
+                    }
+                }
+            }
+        }
+        observe(workspace, "screen", NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification)
+        observe(workspace, "session", NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification)
+        observe(DistributedNotificationCenter.default(), "lock", .init("com.apple.screenIsLocked"), .init("com.apple.screenIsUnlocked"))
     }
 
     func applicationWillTerminate(_ notification: Notification) {
