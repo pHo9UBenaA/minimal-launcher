@@ -16,6 +16,35 @@ import LauncherCore
     #expect(matches(["Café"], " CAFE ") == ["Café"])
 }
 
+@Test func overlappingPrefixesDoNotHideLateClipboardMatches() {
+    let run = String(repeating: "a", count: 256)
+    let query = run + "b"
+    let titles = [run + "-b", String(repeating: "a", count: 32_768), "x" + run + query, query]
+    let items = titles.map { Candidate($0, action: .settings) }
+    #expect(search(items, query: query).map(\.title) == [titles[3], titles[2], titles[0]])
+}
+
+@Test func repeatedPatternsMatchAnIndependentReferenceRanking() {
+    var random = SeededGenerator(seed: 31)
+    func word(_ length: Int) -> String {
+        String((0..<length).map { _ in random.next().isMultiple(of: 3) ? "b" : "a" }.joined())
+    }
+    let names = (1...80).map { word($0) }
+    for length in 1...32 {
+        let query = word(length)
+        func rank(_ name: String) -> Int {
+            if name == query { return 0 }
+            if name.hasPrefix(query) { return 1 }
+            if name.contains(query) { return 2 }
+            var remaining = query[...]
+            for letter in name where remaining.first == letter { remaining.removeFirst() }
+            return remaining.isEmpty ? 3 : 4
+        }
+        let expected = (0...3).flatMap { score in names.filter { rank($0) == score } }
+        #expect(matches(names, query) == expected)
+    }
+}
+
 @Test func laterSubstringOutranksAnEarlierSubsequence() {
     #expect(matches(["a-b-c", "a-b-abc", "abc-xyz"], "abc") == ["abc-xyz", "a-b-abc", "a-b-c"])
     #expect(matches(["日本語", "日本", "本日"], "日本") == ["日本", "日本語"])

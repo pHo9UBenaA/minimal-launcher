@@ -20,6 +20,12 @@ struct SearchBenchmark {
                 if p95 > .milliseconds(50) { slow = true }
             }
         }
-        if slow { exit(1) }
+        let longText = Candidate(String(repeating: "a", count: 262_144), action: .settings)
+        let repeated = String(repeating: "a", count: 512) + "b"
+        let elapsed = ContinuousClock().measure {
+            precondition(search([longText], query: repeated).isEmpty)
+        }
+        print("Repeated prefix in 256 KiB: \(elapsed)")
+        if slow || elapsed > .milliseconds(50) { exit(1) }
     }
 }
