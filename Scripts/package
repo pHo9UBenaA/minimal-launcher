@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+. Scripts/sdk
 app='.build/Minimal Launcher.app'
 swift build -c release --product LauncherApp
 rm -rf "$app"

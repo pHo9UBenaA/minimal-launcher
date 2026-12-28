@@ -1,0 +1,7 @@
+# Some standalone CLT installations include the SwiftUI 27 SDK but not its State macro.
+developer=$(xcode-select -p)
+if [ -z "${SDKROOT:-}" ] && [ "$developer" = /Library/Developer/CommandLineTools ] &&
+   [ -d "$developer/SDKs/MacOSX26.5.sdk" ] &&
+   [ ! -f "$developer/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib" ]; then
+    export SDKROOT="$developer/SDKs/MacOSX26.5.sdk"
+fi
