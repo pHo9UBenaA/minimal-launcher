@@ -53,6 +53,14 @@ import LauncherCore
     #expect(matches(["あい"], "ぁ").isEmpty)
 }
 
+@Test(arguments: [1023, 1024, 1025])
+func unicodeRankingIsStableAcrossTheLengthCacheBoundary(byteCount: Int) {
+    let prefix = "本" + String(repeating: "a", count: byteCount - 4)
+    let query = prefix + "b"
+    let names = [prefix + "-b", prefix + "c", query + "c", query, prefix]
+    #expect(matches(names, query) == [query, query + "c", prefix + "-b"])
+}
+
 @Test func fullLengthUnicodeQueriesKeepAliasAndGraphemeMatches() {
     let query = "開発プロジェクト-15000"
     let titles = ["開発プロジェクト-1500", "開発プロジェクト-15001", query, "開発プロジェクト-1👩‍💻5000"]
