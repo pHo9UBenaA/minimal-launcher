@@ -31,9 +31,9 @@ func open(_ url: URL, with bundleID: String) async throws {
     let values = try url.resourceValues(forKeys: [.isApplicationKey, .isSymbolicLinkKey])
     guard values.isApplication == true, values.isSymbolicLink == false else { throw DispatchFailure.unavailable }
     if expectedID != url.path {
-        let info = try Data(contentsOf: url.appending(path: "Contents/Info.plist"))
-        let plist = try PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any]
-        guard plist?["CFBundleIdentifier"] as? String == expectedID else { throw DispatchFailure.unavailable }
+        // Bundle(url:) can reuse cached metadata after an application is replaced.
+        let info = CFBundleCopyInfoDictionaryForURL(url as CFURL) as? [String: Any]
+        guard info?["CFBundleIdentifier"] as? String == expectedID else { throw DispatchFailure.unavailable }
     }
 }
 

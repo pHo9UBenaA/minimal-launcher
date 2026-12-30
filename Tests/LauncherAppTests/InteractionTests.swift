@@ -174,6 +174,27 @@ import Testing
     #expect(!model.actionsVisible)
 }
 
+@Test func wrappedApplicationChecksCurrentBundleIdentifierBeforeLaunch() async throws {
+    let files = FileManager.default
+    let app = URL.temporaryDirectory.appending(path: "\(UUID()).app")
+    let inner = app.appending(path: "Wrapper/Example.app")
+    try files.createDirectory(at: inner, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: app) }
+    try files.createSymbolicLink(atPath: app.appending(path: "WrappedBundle").path,
+                                 withDestinationPath: "Wrapper/Example.app")
+    let plist = inner.appending(path: "Info.plist")
+    func setIdentifier(_ id: String) throws {
+        let info = ["CFBundleIdentifier": id, "CFBundlePackageType": "APPL"]
+        try PropertyListEncoder().encode(info).write(to: plist)
+    }
+
+    try setIdentifier("org.example.original")
+    let indexedID = try #require(Bundle(url: app)?.bundleIdentifier)
+    try await validateApplication(app, expectedID: indexedID)
+    try setIdentifier("org.example.replacement")
+    await #expect(throws: DispatchFailure.self) { try await validateApplication(app, expectedID: indexedID) }
+}
+
 @MainActor @Test func lateClickCannotSubmitAnotherQueryAtTheSameWebRow() async throws {
     let session = try Interaction()
     defer { session.finish() }
