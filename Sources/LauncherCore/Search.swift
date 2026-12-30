@@ -12,6 +12,7 @@ public struct Candidate: Sendable {
     public let appID: String?
     fileprivate let key: String
     fileprivate let ascii: Bool
+    fileprivate let characterCount: Int?
     fileprivate let aliases: [String]
 
     public init(_ title: String, action: Action, aliases: [String] = [], appID: String? = nil) {
@@ -24,47 +25,84 @@ public struct Candidate: Sendable {
         self.action = action
         key = normalized(title)
         ascii = key.utf8.allSatisfy { $0 < 128 }
+        // Avoid a full grapheme scan when loading long clipboard entries.
+        characterCount = !ascii && key.utf8.count <= 1024 ? key.count : nil
         self.aliases = aliases.isEmpty ? [] : Array(Set(aliases.map(normalized)).subtracting([key]))
     }
 }
 
 private func normalized(_ text: String) -> String {
-    text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    // Width folding alone leaves half-width voicing marks detached from their kana.
+    let kana = text.unicodeScalars.contains { $0.value == 0xFF9E || $0.value == 0xFF9F }
+        ? text.applyingTransform(.fullwidthToHalfwidth, reverse: true) ?? text : text
+    return kana.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
 }
 
 private enum Rank: Int, CaseIterable {
     case exact, prefix, substring, subsequence
 }
 
-// Avoid Foundation substring search on the common ASCII path. Unicode uses grapheme boundaries below.
-private func asciiRank(_ key: String, query: [UInt8]) -> Rank? {
-    let bytes = key.utf8
-    guard bytes.count >= query.count else { return nil }
-    if bytes.starts(with: query) { return bytes.count == query.count ? .exact : .prefix }
-    var matched = 0
-    for index in bytes.indices {
-        let byte = bytes[index]
-        if byte == query[0], bytes[index...].starts(with: query) { return .substring }
-        if matched < query.count, byte == query[matched] { matched += 1 }
+// Rechecking a pasted prefix at every byte can take seconds on repetitive clipboard text.
+private struct ASCIIQuery {
+    let bytes: [UInt8]
+    let fallback: [Int]
+
+    init(_ text: String) {
+        let query = Array(text.utf8)
+        var prefix = Array(repeating: 0, count: query.count)
+        var length = 0
+        for i in query.indices.dropFirst() {
+            while length > 0 && query[i] != query[length] { length = prefix[length - 1] }
+            if query[i] == query[length] { length += 1 }
+            prefix[i] = length
+        }
+        bytes = query
+        fallback = prefix
     }
-    return matched == query.count ? .subsequence : nil
+
+    func match(_ key: String) -> Rank? {
+        let text = key.utf8
+        guard text.count >= bytes.count else { return nil }
+        if text.starts(with: bytes) { return text.count == bytes.count ? .exact : .prefix }
+        var contiguous = 0
+        var subsequence = 0
+        for (i, byte) in text.enumerated() {
+            if i > 0 && i.isMultiple(of: 4096) && Task.isCancelled { return nil }
+            while contiguous > 0 && byte != bytes[contiguous] { contiguous = fallback[contiguous - 1] }
+            if byte == bytes[contiguous] { contiguous += 1 }
+            if contiguous == bytes.count { return .substring }
+            if subsequence < bytes.count && byte == bytes[subsequence] { subsequence += 1 }
+        }
+        return subsequence == bytes.count ? .subsequence : nil
+    }
 }
 
 private func rank(_ key: String, query: String) -> Rank? {
     if key == query { return .exact }
     if key.hasPrefix(query) { return .prefix }
-    if key.contains(query) { return .substring }
-    var rest = key[...]
-    for letter in query {
+    guard let first = query.first, let start = key.firstIndex(of: first) else { return nil }
+    let afterFirst = key.index(after: start)
+    if start != key.startIndex && key[start...].hasPrefix(query) { return .substring }
+    if let next = key[afterFirst...].firstIndex(of: first), key[next...].contains(query) { return .substring }
+    var rest = key[afterFirst...]
+    for letter in query.dropFirst() {
         guard let index = rest.firstIndex(of: letter) else { return nil }
         rest = rest[rest.index(after: index)...]
     }
     return .subsequence
 }
 
-private func bestRank(_ item: Candidate, needle: String, bytes: [UInt8]) -> Rank? {
+private func bestRank(_ item: Candidate, needle: String, length: Int, ascii: ASCIIQuery) -> Rank? {
     if needle.isEmpty { return .prefix }
-    var match = item.ascii ? asciiRank(item.key, query: bytes) : rank(item.key, query: needle)
+    var match: Rank?
+    if item.ascii {
+        match = ascii.match(item.key)
+    } else if let count = item.characterCount, count <= length {
+        // A subsequence of equal length must be an exact match. Aliases can still be longer.
+        match = count == length && item.key == needle ? .exact : nil
+    } else {
+        match = rank(item.key, query: needle)
+    }
     for alias in item.aliases {
         if match == .exact { break }
         guard let alternative = rank(alias, query: needle) else { continue }
@@ -76,23 +114,31 @@ private func bestRank(_ item: Candidate, needle: String, bytes: [UInt8]) -> Rank
 
 public func search(_ items: [Candidate], query: String, limit: Int = 50,
                    lastLaunch: [String: Date] = [:]) -> [Candidate] {
+    rankedMatches([items], query: query, limit: limit, lastLaunch: lastLaunch)
+}
+
+func rankedMatches(_ groups: [[Candidate]], query: String, limit: Int,
+                   lastLaunch: [String: Date]) -> [Candidate] {
     guard limit > 0 else { return [] }
     let needle = normalized(query.trimmingCharacters(in: .whitespacesAndNewlines))
-    if needle.isEmpty && lastLaunch.isEmpty { return Array(items.prefix(limit)) }
+    if needle.isEmpty && lastLaunch.isEmpty { return Array(groups.joined().prefix(limit)) }
     var recent: [(item: Candidate, date: Date)] = []
 
     // Preserve index order within each rank without sorting every match on each keystroke.
-    let bytes = Array(needle.utf8)
+    let ascii = ASCIIQuery(needle)
+    let length = needle.count
     var buckets = Array(repeating: [Candidate](), count: Rank.allCases.count)
-    for item in items {
-        if Task.isCancelled { return [] }
-        guard let rank = bestRank(item, needle: needle, bytes: bytes) else { continue }
-        if rank != .exact, let id = item.appID, let date = lastLaunch[id] {
-            recent.append((item, date))
-            continue
+    for group in groups {
+        for item in group {
+            if Task.isCancelled { return [] }
+            guard let rank = bestRank(item, needle: needle, length: length, ascii: ascii) else { continue }
+            if rank != .exact, let id = item.appID, let date = lastLaunch[id] {
+                recent.append((item, date))
+                continue
+            }
+            if buckets[rank.rawValue].count < limit { buckets[rank.rawValue].append(item) }
+            if buckets[Rank.exact.rawValue].count == limit { return buckets[Rank.exact.rawValue] }
         }
-        if buckets[rank.rawValue].count < limit { buckets[rank.rawValue].append(item) }
-        if buckets[Rank.exact.rawValue].count == limit { break }
     }
     if !recent.isEmpty {
         recent.sort { $0.date > $1.date }

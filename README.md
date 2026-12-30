@@ -24,14 +24,16 @@ Quit the old app before opening Minimal Launcher so the global shortcut is avail
 
 ## Build and open
 
-Use Swift 6 with the macOS 26.5 SDK or newer. From the repository root:
+Use Swift 6.2 or later with the macOS 26.5 SDK or newer. On standalone Command Line Tools without the SwiftUI State macro, the scripts prefer the installed 26.5 SDK unless you set `SDKROOT`. From the repository root, choose a code signing identity and reuse it across updates:
 
 ```sh
+security find-identity -v -p codesigning
+export SIGN_IDENTITY='Your code signing identity'
 Scripts/package
 open '.build/Minimal Launcher.app'
 ```
 
-This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. For a consistent signing identity across builds, set `SIGN_IDENTITY` to your local code signing identity. Quit the running app before rebuilding. An ad-hoc rebuild may require renewed access to Keychain or macOS permissions. Use the app bundle, not `swift run`, to test permissions.
+The build verifies App Sandbox, Hardened Runtime and the exact permissions of the selected variant. If no identity is available, use `SIGN_IDENTITY=- Scripts/package` for an explicit ad-hoc build. GitHub Releases use this option. Switching identities or updating an ad-hoc build may require renewed access to the container or Keychain. Quit the previous copy but keep it available until you verify access to existing history. Use the app bundle, not `swift run`, to test permissions.
 
 ## Use
 
@@ -41,22 +43,28 @@ This builds a local, ad-hoc signed app with App Sandbox and Hardened Runtime. Fo
 | / | Focus the search field, or type `/` if already focused |
 | ↑ / ↓ | Select the previous or next result |
 | Ctrl P / Ctrl N | Select the previous or next result while typing |
-| Return | Open the selected item or copy a history entry |
+| Return | Open the selected result or copy a history entry |
+| ⌘ Return | Search Google in Chrome |
+| ⌘ Shift Return | Search in a private Chrome window when enabled |
 | ⌘ K | Toggle actions |
 | ⌘ , | Open Settings |
-| ⌘ Delete | Delete the selected history entry |
+| ⌘ Shift Delete | Delete the selected history entry; ⌘ Delete keeps its normal text-editing behavior |
 | Esc | Close actions, go back or hide the launcher |
 
 Saved shortcuts take precedence. If Spotlight uses ⌘ Space, change its shortcut in **System Settings → Keyboard → Keyboard Shortcuts → Spotlight**, or choose another shortcut in the launcher's **⌘ → Settings → Global shortcut**.
 
 To start at login, turn on **⌘ → Settings → General → Launch at Login**. If macOS requires approval, click **Open Login Items…** and allow Minimal Launcher.
 
-- **Applications:** search by app name or localized display name. Exact matches come first, followed by apps opened through Minimal Launcher, most recent first. Other matches keep their usual order. Minimal Launcher stores only the latest successful launch time per app in local preferences, keyed by bundle ID or, if unavailable, app path. New apps appear automatically on your next search after indexing finishes. If an app is missing or you moved folders, choose **Settings → Local search → Refresh Index**.
-- **Directories:** select **Add Search Folder** in Settings. Only selected trees are indexed, using read-only bookmarks. Pick Finder or Zed as the opener. Removing a root drops it from the index; disabling search retains the selection.
-- **Web:** type a query, select the Google action and press Return. Only Chrome is registered. The app does not send queries while typing.
+- **Applications:** search by app name or localized display name. Exact matches come first, followed by apps opened through Minimal Launcher, most recent first. Other matches keep their usual order. Minimal Launcher stores only the latest successful launch time per app in local preferences, keyed by bundle ID or, if unavailable, app path. Disable recording or clear ranking history in **Settings → Local search**. New apps appear on your next search after indexing finishes. If an app is missing, choose **Refresh Index**.
+- **Directories:** select **Add Search Folder** in Settings. Only selected trees are indexed, using read-only bookmarks. Pick Finder or Zed as the opener. The launcher monitors folder changes while directory search is enabled. Removing a root drops it from the index; disabling search retains the selection. If a volume is offline, reconnect it and choose **Refresh Index**. **Forget Unavailable Folders** removes all unresolved registrations.
+- **Web:** select a Google action explicitly or use its shortcut. Return alone never submits an unselected web result, even when no local items match. Only Chrome is registered. The app does not send queries while typing.
 - **Clipboard:** enable **Record copied text**, then copy text and open **Clipboard History**. Return copies an entry; paste manually with ⌘ V. If access is set to Ask or Deny, monitoring pauses. Use macOS System Settings to change the policy.
 
-Clipboard history is off by default. The app encrypts copied text with AES-GCM before storing it in a local SQLite database. The Keychain item `clipboard-history-v1` under `io.github.pho9ubenaa.minimal-launcher` holds the encryption key, not the text. The key does not sync via iCloud. Timestamps remain readable. The default lifetime is 24 hours. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
+Clipboard history is off by default. The app encrypts copied text with AES-GCM before storing it in a local SQLite database. The Keychain item `clipboard-history-v1` under `io.github.pho9ubenaa.minimal-launcher` holds the encryption key, not the text. The key does not sync via iCloud. Timestamps remain readable. The default lifetime is 24 hours. Settings also lets you pause capture, mask previews and exclude comma-separated bundle IDs. Exclusions are best effort: the foreground app may differ from the source and source metadata is optional. The launcher polls every 500 ms, so rapid copies can replace one another before capture.
+
+The initial limits are 1 MiB per copy, 10,000 entries and 100 MiB of UTF-8 text (not the database file size). New entries displace the oldest at capacity. If existing history already exceeds a lowered limit, new saves stop until you raise the limit or free space. An oversized copy or a failed save triggers a banner and a persistent menu bar warning without showing copied text. Dismiss the warning from the menu or Settings.
+
+If the key is missing, the launcher won't create a replacement for a nonempty store. If the key is unavailable, recording and history reads pause across restarts. Restore access to the original Keychain item, then choose **Resume Recording** in Settings. Copies made while paused are not imported. Allowing a single Keychain request may prompt again on the next read or save, even with the same signing certificate. Clearing the database does not require decryption and cannot be undone. Disabling capture hides history but preserves stored entries until expiration. Use **Clear History** to delete them immediately. Some secrets are not marked confidential and may be recorded.
 
 ### Optional Chrome automation
 
@@ -71,28 +79,28 @@ Enable **Private window action** in Settings. Test with a non-sensitive query fi
 
 ## CI and releases
 
-Pull requests run release tests and build a verified DMG on a macOS runner. Download the `macOS-arm64` artifact from the workflow run for seven days. Only successful pushes to `main` publish GitHub Releases. Tags use `v<CFBundleShortVersionString>-build.<run number>`; change the marketing version in `Resources/Info.plist`. Release visibility follows repository visibility.
+Pull requests check release tests, production line coverage (90%), search latency, retention and browser routing mutations, and a verified DMG on a macOS runner. Download the `macOS-arm64` artifact from the workflow run for seven days. Only successful pushes to `main` publish GitHub Releases. Tags use `v<CFBundleShortVersionString>-build.<run number>`; change the marketing version in `Resources/Info.plist`. Release visibility follows repository visibility.
 
-Build the installer locally with `Scripts/dmg`. The disk image and checksum are in `.build/dist/`. Before committing workflow changes, run `Scripts/lint-actions.sh` with `ghalint`, `zizmor`, `actionlint`, `shellcheck` and an authenticated `gh` CLI or GitHub token.
+Build the installer locally with `Scripts/dmg` using the same `SIGN_IDENTITY` setting. The disk image and checksum are in `.build/dist/`. Before committing workflow changes, run `Scripts/lint-actions.sh` with `ghalint`, `zizmor`, `actionlint`, `shellcheck` and an authenticated `gh` CLI or GitHub token.
 
 ## Development
 
 ```sh
+git config --local core.hooksPath .githooks
 Scripts/test
-Scripts/test -c release --enable-code-coverage
-swiftc -O Sources/LauncherCore/Search.swift Benchmarks/SearchBenchmark.swift -o .build/search-benchmark
-.build/search-benchmark
+Scripts/coverage
+Scripts/benchmark
+Scripts/test -c release --filter offscreenInputToLayout
 ```
 
-`Scripts/test` resolves Swift Testing framework paths for standalone Command Line Tools. Tests use synthetic data, a unique pasteboard, temporary databases and injected keys. The benchmark measures ranking over 20,000 synthetic names, not panel presentation time.
+`Scripts/test` resolves Swift Testing framework paths for standalone Command Line Tools. Tests use synthetic data, a unique pasteboard, temporary databases and injected keys. The pre-commit hook checks staged sources without changing the working tree. Pre-push tests committed snapshots and blocks direct pushes to `main`. The benchmark checks p95 search time over 20,000 synthetic names against 50 ms. Run the offscreen test alone to measure input through layout without contention from other UI tests. It does not measure pixels reaching the display. Use Instruments → Points of Interest for panel, input and dispatch timing; signposts omit query contents.
 
 ### Mutation testing
 
-Install [Muter 17](https://github.com/muter-mutation-testing/muter/releases/tag/17) on `PATH` or place its executable at `.build/tools/muter`. Run the retention check from the repository root:
+Install [Muter 17](https://github.com/muter-mutation-testing/muter/releases/tag/17) on `PATH` or place its executable at `.build/tools/muter`. Run the retention and browser routing checks from the repository root:
 
 ```sh
-PATH="$PWD/.build/tools:$PATH" muter run --skip-update-check --skip-coverage \
-  --files-to-mutate Sources/LauncherCore/ClipboardHistory/ClipboardRetention.swift
+PATH="$PWD/.build/tools:$PATH" Scripts/mutation
 ```
 
-Expect `RelationalOperatorReplacement` to report `mutant killed (test failure)`. A build error does not count as a detected mutation.
+At least 90% of mutations across `ClipboardRetention.swift`, `SearchScope.swift` and `Browser.swift` must fail tests. Build errors do not count as detected mutations.

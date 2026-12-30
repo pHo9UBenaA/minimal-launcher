@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+. "$(dirname "$0")/sdk"
 
 # Some standalone Command Line Tools ship Testing outside SwiftPM's search paths.
 developer="$(xcode-select -p)/Library/Developer"

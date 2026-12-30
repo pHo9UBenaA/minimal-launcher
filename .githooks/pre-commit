@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+git diff --cached --check
+if ! git diff --cached --name-only --no-renames | grep -Ev '\.md$' >/dev/null; then exit 0; fi
+snapshot=$(mktemp -d)
+trap 'rm -rf "$snapshot"' EXIT
+git checkout-index --all --prefix="$snapshot/"
+cd "$snapshot"
+find Sources Tests Benchmarks -name '*.swift' -print0 | xargs -0 xcrun swiftc -frontend -parse
+for script in Scripts/* .githooks/*; do
+    case "$script" in
+        *.sh) bash -n "$script" ;;
+        *) sh -n "$script" ;;
+    esac
+done
+plutil -lint Resources/Info.plist Resources/Launcher.entitlements

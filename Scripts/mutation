@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+report=$(mktemp -d)
+trap 'rm -rf "$report"' EXIT
+muter run --skip-update-check --skip-coverage --format json --output "$report/results.json" \
+    --files-to-mutate Sources/LauncherCore/ClipboardHistory/ClipboardRetention.swift \
+    --files-to-mutate Sources/LauncherCore/BrowserSearch/Browser.swift \
+    --files-to-mutate Sources/LauncherCore/SearchScope.swift
+python3 - "$report/results.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    results = json.load(stream)
+expected = {'ClipboardRetention.swift', 'Browser.swift', 'SearchScope.swift'}
+measured = {file['fileName'] for file in results['fileReports'] if file['appliedOperators']}
+if measured != expected:
+    sys.exit('Incomplete or unexpected mutation scope: ' + ', '.join(sorted(measured)))
+outcomes = [op['testSuiteOutcome'] for file in results['fileReports'] for op in file['appliedOperators']]
+killed = outcomes.count('failed')
+print(f'Mutants killed by test failure: {killed}/{len(outcomes)}')
+if not outcomes or len(outcomes) != results['totalAppliedMutationOperators'] or killed * 100 < len(outcomes) * 90:
+    sys.exit('Mutation score is below 90% or incomplete.')
+PY

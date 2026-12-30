@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 import LauncherCore
 
@@ -28,9 +29,11 @@ struct LauncherView: View {
             Divider()
             HStack(spacing: 10) {
                 Image(systemName: "command.square.fill").font(.title3)
-                Text(model.message ?? "Minimal Launcher").lineLimit(1)
+                Text(model.history.warning ?? model.message ?? "Minimal Launcher").lineLimit(1)
                 Spacer()
-                if let current = model.current {
+                if model.searching {
+                    Text("Searching…")
+                } else if let current = model.current {
                     Text(current.action.verb).foregroundStyle(.primary)
                     shortcut("↩")
                     Divider().frame(height: 15)
@@ -46,65 +49,78 @@ struct LauncherView: View {
     }
 
     private var results: some View {
-        ScrollViewReader { proxy in
+        let displayed = model.revision
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     Text(model.history.visible ? "Clipboard History" : (model.query.isEmpty ? "Suggestions" : "Results"))
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
-                    ForEach(model.results.enumerated(), id: \.offset) { index, item in
+                        .id("heading")
+                    ForEach(model.results.enumerated(), id: \.element.action) { index, item in
                         Button {
-                            guard !model.searching, model.results.indices.contains(index),
-                                  model.results[index].action == item.action else { return }
-                            model.selection = index
-                            model.perform()
+                            model.activateRow(index, revision: displayed)
                         } label: {
                             HStack(spacing: 12) {
                                 item.action.icon.frame(width: 24, height: 24)
-                                Text(item.title).lineLimit(1).truncationMode(.middle)
+                                Text(model.history.visible && model.history.masked ? "Hidden entry \(index + 1)" : item.title)
+                                    .lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 Text(item.action.detail).font(.caption).foregroundStyle(.secondary)
                                     .lineLimit(1).truncationMode(.middle)
                             }
-                            .paletteRow(highlighted: model.selection == index)
+                            .paletteRow(highlighted: !model.searching && model.selection == index)
                         }
-                        .buttonStyle(.plain).id(index)
-                        .accessibilityAddTraits(model.selection == index ? .isSelected : [])
+                        .buttonStyle(.plain).id(item.action)
+                        .disabled(model.searching)
+                        .onAppear {
+                            if model.history.visible && index == model.results.count - 1 { model.history.requestAll() }
+                        }
+                        .accessibilityAddTraits(!model.searching && model.selection == index ? .isSelected : [])
                     }
                 }.padding(8)
             }
-            .onChange(of: model.selection) { _, index in proxy.scrollTo(index) }
-            .onChange(of: model.searching) { _, searching in
-                if !searching { proxy.scrollTo(0, anchor: .top) }
+            .onChange(of: model.searching ? nil : model.current?.action) { _, action in
+                guard !model.searching else { return }
+                interactions.emitEvent("Selection updated")
+                if NSWorkspace.shared.isVoiceOverEnabled, model.selection >= 0 {
+                    AccessibilityNotification.Announcement("Result \(model.selection + 1) of \(model.results.count)").post()
+                }
+                if model.selection <= 0 { proxy.scrollTo("heading", anchor: .top) }
+                else if let action { proxy.scrollTo(action) }
             }
             .overlay {
-                if model.results.isEmpty && !model.searching {
-                    ContentUnavailableView("No Results", systemImage: "magnifyingglass")
+                if !model.history.visible && model.results.isEmpty && (model.index.indexingApps || model.index.indexingFolders) {
+                    ProgressView("Indexing…")
+                } else if model.results.isEmpty && !model.searching {
+                    ContentUnavailableView(model.history.visible && model.history.problem != nil ? "History Unavailable" : "No Results", systemImage: "magnifyingglass")
                 }
             }
         }
     }
 
     private var actions: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let displayed = model.revision
+        return VStack(alignment: .leading, spacing: 2) {
             Text("Actions").font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(8)
             if let current = model.current, !model.searching {
-                Button { model.perform() } label: {
+                Button {
+                    if model.revision == displayed && model.current?.action == current.action { model.performMenu(.primary) }
+                } label: {
                     HStack { Text(current.action.verb); Spacer(); shortcut("↩") }
-                }
+                }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .primary))
                 if model.history.visible {
                     Button {
-                        model.actionsVisible = false
-                        model.deleteSelection()
+                        if model.revision == displayed && model.current?.action == current.action { model.performMenu(.delete) }
                     } label: {
-                        HStack { Text("Delete Entry"); Spacer(); shortcut("⌘", "⌫") }
-                    }
+                        HStack { Text("Delete Entry"); Spacer(); shortcut("⌘", "⇧", "⌫") }
+                    }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .delete))
                 }
             }
-            Button { model.showSettings() } label: {
+            Button { model.performMenu(.settings) } label: {
                 HStack { Text("Settings…"); Spacer(); shortcut("⌘", ",") }
-            }
+            }.buttonStyle(ActionRowStyle(selected: model.menuSelection == .settings))
         }
-        .buttonStyle(ActionRowStyle()).padding(8).frame(width: 240)
+        .padding(8).frame(width: 240)
     }
 
     private func shortcut(_ keys: String...) -> some View {
@@ -119,10 +135,12 @@ struct LauncherView: View {
 }
 
 private struct ActionRowStyle: ButtonStyle {
+    let selected: Bool
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.paletteRow(highlighted: hovered || configuration.isPressed)
+        configuration.label.paletteRow(highlighted: selected || hovered || configuration.isPressed)
+            .accessibilityAddTraits(selected ? .isSelected : [])
             .onHover { hovered = $0 }
     }
 }
@@ -161,6 +179,7 @@ private struct SearchField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         field.placeholderString = model.history.visible ? "Search Clipboard History…" : "Search for apps and commands…"
+        guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
         if field.stringValue != model.query { field.stringValue = model.query }
     }
 
@@ -174,10 +193,26 @@ private struct SearchField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            guard !textView.hasMarkedText(), NSApp.currentEvent?.modifierFlags.contains(.command) != true,
+                  selector == #selector(NSResponder.insertNewline(_:)) else { return false }
             model.perform()
             return true
         }
+    }
+}
+
+@MainActor private enum AppIcons {
+    private static let cache: NSCache<NSURL, NSImage> = {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static func icon(for url: URL) -> NSImage {
+        if let icon = cache.object(forKey: url as NSURL) { return icon }
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        cache.setObject(icon, forKey: url as NSURL)
+        return icon
     }
 }
 
@@ -192,7 +227,7 @@ private extension Action {
 
     var detail: String {
         switch self {
-        case .application: "Application"
+        case .application(let url): url.deletingLastPathComponent().path
         case .directory(let url): url.deletingLastPathComponent().path
         case .copy: "Text"
         case .web: "Google"
@@ -202,7 +237,7 @@ private extension Action {
 
     @MainActor @ViewBuilder var icon: some View {
         switch self {
-        case .application(let url): Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
+        case .application(let url): Image(nsImage: AppIcons.icon(for: url)).resizable()
         case .directory: Image(systemName: "folder.fill").foregroundStyle(.blue).font(.title2)
         case .clipboard, .copy: Image(systemName: "clipboard").foregroundStyle(.orange)
         case .settings: Image(systemName: "gearshape.fill").font(.title2)

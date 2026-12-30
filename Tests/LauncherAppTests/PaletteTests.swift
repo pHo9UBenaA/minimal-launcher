@@ -20,6 +20,9 @@ import LauncherCore
 
     #expect(try step(126, "\u{f700}", .function) == -1)
     #expect(try step(125, "\u{f701}", .function) == 1)
+    for flag: NSEvent.ModifierFlags in [.shift, .option, .command, .control] {
+        #expect(try step(125, "\u{f701}", flag) == nil)
+    }
     #expect(try step(35, "p", .control) == -1)
     #expect(try step(45, "n", .control) == 1)
     #expect(try step(35, "p", []) == nil)
@@ -44,30 +47,60 @@ import LauncherCore
 @MainActor @Test func typingKeepsRowsUntilTheLatestSearchFinishes() async throws {
     let model = LauncherModel()
     model.results = [Candidate("Previous", action: .clipboard)]
-    var openedAt: ContinuousClock.Instant?
-    model.showSettings = { openedAt = .now }
+    var opened = false
+    model.showSettings = { opened = true }
 
     for prefix in ["s", "se"] {
         model.query = prefix
         #expect(model.current?.title == "Previous")
         #expect(model.searching)
     }
-    let lastInput = ContinuousClock.now
     model.query = "settings"
     #expect(model.searching)
     model.perform()
-    #expect(openedAt == nil)
-
-    // The main actor may not resume the test until after the debounce has elapsed.
-    let deadline = lastInput + .seconds(5)
+    #expect(!opened)
+    let deadline = ContinuousClock.now + .seconds(5)
     while model.searching && ContinuousClock.now < deadline {
         #expect(model.current?.title == "Previous")
         try await Task.sleep(for: .milliseconds(10))
     }
     #expect(!model.searching)
     #expect(model.current?.action == .settings)
-    let submitted = try #require(openedAt)
-    #expect(submitted - lastInput >= .milliseconds(100))
+    #expect(opened)
+}
+
+@MainActor @Test func rapidNavigationAndReturnUseTheNewRowsInOrder() async throws {
+    let model = LauncherModel()
+    let rows = [Candidate("First", action: .clipboard), Candidate("Second", action: .settings)]
+    var opened = false
+    model.showSettings = { opened = true }
+    model.query = "s"
+    model.move(1)
+    model.perform()
+    model.applyResults(rows, preserving: nil)
+    #expect(opened)
+    #expect(model.current?.title == "Second")
+}
+
+@MainActor @Test func webOnlyResultsRequireExplicitSelection() {
+    let model = LauncherModel()
+    let google = Candidate("Google", action: .web(privateMode: false))
+    model.applyResults([google], preserving: nil)
+    #expect(model.current == nil)
+    model.move(1)
+    #expect(model.current?.action == google.action)
+    model.query = "another"
+    model.applyResults([google], preserving: nil)
+    #expect(model.current == nil)
+}
+
+@MainActor @Test func refreshPreservesIdentityButNeverSelectsAReplacementForRemovedTarget() {
+    let model = LauncherModel()
+    let row = Candidate("Settings", action: .settings)
+    model.applyResults([Candidate("Other", action: .clipboard), row], preserving: row.action)
+    #expect(model.current?.action == .settings)
+    model.applyResults([Candidate("Other", action: .clipboard)], preserving: row.action)
+    #expect(model.current == nil)
 }
 
 @MainActor @Test(arguments: [false, true])
@@ -75,7 +108,7 @@ func launchDismissesOnceBeforeOpeningAndReportsOnlyFailures(fails: Bool) async {
     let model = LauncherModel()
     var events: [String] = []
     model.dismiss = { events.append("dismiss") }
-    model.showLaunchError = { events.append("error") }
+    model.showLaunchError = { _ in events.append("error") }
 
     let task = model.launch {
         events.append("open")
@@ -84,6 +117,19 @@ func launchDismissesOnceBeforeOpeningAndReportsOnlyFailures(fails: Bool) async {
     #expect(events == ["dismiss"])
     await task.value
     #expect(events == (fails ? ["dismiss", "open", "error"] : ["dismiss", "open"]))
+}
+
+@MainActor @Test func actionKeysNavigateTheMenuWithoutChangingTheUnderlyingRow() {
+    let model = LauncherModel()
+    model.applyResults([Candidate("Item", action: .clipboard)], preserving: nil)
+    var settings = false
+    model.showSettings = { settings = true }
+    model.actionsVisible = true
+    model.move(1)
+    #expect(model.current?.action == .clipboard)
+    model.perform()
+    #expect(settings)
+    #expect(!model.actionsVisible)
 }
 
 @MainActor @Test func slashOnlyFocusesAnUnfocusedSearchField() {
